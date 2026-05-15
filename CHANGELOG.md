@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+- Fixed crash on startup with Python 3.14 by importing `torch` before `ctranslate2`
+- Fixed audio recording delay causing first syllable(s) to be cut off — UI now updates only after audio stream is ready
+- Fixed tray icon not appearing until first activation
+- Added single instance lock to prevent multiple simultaneous instances
+- Replaced deprecated `google.generativeai` import with `google.genai`
+
 ## [1.1.1] - 2025-02-21
 
 All changes in this release are from [Thomas Frank's](https://github.com/TomFrankly) fork of the project.
@@ -44,10 +53,13 @@ All changes in this release are from [Thomas Frank's](https://github.com/TomFran
 - Modernized build system using hatchling
 - Clicking "X" to exit Settings no longer closes the app
 - Increased the default font size in Settings, added scrollable sections for longer tabs
+- Fixed typo in README ("WhiisperWriter" → "WhisperWriter")
+- Added instructions for specifying a Python version when creating a virtual environment
 
 ### Fixed
 - Fixed bug that would activate recording when only modifier keys were pressed
 - Fixed bug that didn't allow for non-Space keys to be used when setting hotkeys
+- Fixed bug that caused a crash when key combinations were None in the status window
 
 ### Security
 - Switched to using keyring to store API keys
