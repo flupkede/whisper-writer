@@ -8,25 +8,21 @@ import glob
 def set_cuda_paths():
     """Set up CUDA paths for GPU support."""
     try:
-        # Find all CUDA installations in a version-agnostic way
         cuda_base_path = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
         if os.path.exists(cuda_base_path):
-            # Get all v12.x folders, sorted by version number (newest first)
             cuda_versions = glob.glob(os.path.join(cuda_base_path, "v12.*"))
             cuda_versions.sort(key=lambda x: [int(n) for n in x.split('v')[1].split('.')], reverse=True)
             
             if cuda_versions:
-                system_cuda_path = cuda_versions[0]  # Use the newest version
-                cuda_version = os.path.basename(system_cuda_path)[1:]  # Remove 'v' prefix
+                system_cuda_path = cuda_versions[0]
+                cuda_version = os.path.basename(system_cuda_path)[1:]
                 print(f'Found system CUDA version: {cuda_version}')
                 
-                # Use system CUDA
                 paths_to_add = [
                     os.path.join(system_cuda_path, 'bin'),
                     os.path.join(system_cuda_path, 'libnvvp'),
                 ]
                 
-                # Add cuDNN paths if present
                 cudnn_path = os.path.join(system_cuda_path, 'cudnn')
                 if os.path.exists(cudnn_path):
                     paths_to_add.append(os.path.join(cudnn_path, 'bin'))
@@ -39,7 +35,6 @@ def set_cuda_paths():
             print('NVIDIA CUDA Toolkit folder not found')
             return check_bundled_cuda()
             
-        # Update environment variables
         env_vars = ['CUDA_PATH', f'CUDA_PATH_V{cuda_version.replace(".", "_")}', 'PATH']
         for env_var in env_vars:
             current_value = os.environ.get(env_var, '')
@@ -72,7 +67,6 @@ def check_bundled_cuda():
     paths_to_add = [str(cuda_path), str(cublas_path), str(cudnn_path)]
     print('Using bundled CUDA from virtual environment')
     
-    # Update environment variables
     env_vars = ['CUDA_PATH', 'CUDA_PATH_V12_4', 'PATH']
     for env_var in env_vars:
         current_value = os.environ.get(env_var, '')
@@ -82,6 +76,25 @@ def check_bundled_cuda():
 # Set CUDA paths before anything else
 set_cuda_paths()
 
+# Single instance check via lock file
+import tempfile
+lockfile = os.path.join(tempfile.gettempdir(), 'whisperwriter.lock')
+
+import msvcrt
+try:
+    lock_handle = open(lockfile, 'w')
+    msvcrt.locking(lock_handle.fileno(), msvcrt.LK_NBLCK, 1)
+except (IOError, OSError):
+    print('WhisperWriter is already running. Exiting.')
+    sys.exit(0)
+
 print('Starting WhisperWriter...')
 load_dotenv()
 subprocess.run([sys.executable, os.path.join('src', 'main.py')])
+
+# Release lock on exit
+try:
+    msvcrt.locking(lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
+    lock_handle.close()
+except Exception:
+    pass
