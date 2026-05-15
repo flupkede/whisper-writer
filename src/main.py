@@ -1,3 +1,4 @@
+import torch  # Must be imported first before ctranslate2
 import os
 import sys
 import time
@@ -88,6 +89,9 @@ class WhisperWriterApp(QObject):
 
         self.tray_icon.setContextMenu(tray_menu)
         self.tray_icon.show()
+        # Force tray icon to appear immediately
+        from PyQt5.QtCore import QTimer
+        QTimer.singleShot(500, lambda: self.tray_icon.showMessage('WhisperWriter', 'Ready', QSystemTrayIcon.Information, 1000))
 
     def cleanup(self):
         if self.key_listener:
@@ -143,15 +147,11 @@ class WhisperWriterApp(QObject):
     def on_activation_with_llm_cleanup(self):
         """Activation with LLM cleanup based on recording mode"""
         recording_mode = ConfigManager.get_config_value('recording_options', 'recording_mode')
-        # Enable LLM for both press_to_toggle and hold_to_record modes
-        # self.use_llm = recording_mode in ('press_to_toggle', 'hold_to_record')
         self.on_activation(use_llm=True, is_instruction_mode=False)
 
     def on_activation_with_llm_instruction(self):
         """Activation with LLM instruction processing based on recording mode"""
         recording_mode = ConfigManager.get_config_value('recording_options', 'recording_mode')
-        # Enable LLM for both press_to_toggle and hold_to_record modes
-        # self.use_llm = recording_mode in ('press_to_toggle', 'hold_to_record')
         """Activation with LLM instruction processing"""
         self.on_activation(use_llm=True, is_instruction_mode=True)
 
@@ -162,7 +162,6 @@ class WhisperWriterApp(QObject):
             use_llm (bool): Whether to use LLM processing for this deactivation
             is_instruction_mode (bool): Whether to use instruction mode for LLM processing
         """
-        # Set the flags just like in on_activation
         self.use_llm = use_llm
         self.is_instruction_mode = is_instruction_mode
         
@@ -209,14 +208,12 @@ class WhisperWriterApp(QObject):
     def on_transcription_complete(self, result):
         """Process transcription with or without LLM based on activation type."""
         try:
-            # Temporarily disable key listener
             if self.key_listener:
                 self.key_listener.stop()
 
             recording_mode = ConfigManager.get_config_value('recording_options', 'recording_mode')
             if self.use_llm and self.llm_processor and recording_mode in ('press_to_toggle', 'hold_to_record', 'continuous', 'voice_activity_detection'):
                 try:
-                    # Get the system message based on the mode
                     if self.is_instruction_mode:
                         base_message = ConfigManager.get_config_value("llm_post_processing", "instruction_system_message")
                         file_path = ConfigManager.get_config_value("llm_post_processing", "instruction_system_message_file_path")
@@ -226,27 +223,18 @@ class WhisperWriterApp(QObject):
                         file_path = ConfigManager.get_config_value("llm_post_processing", "system_prompt_file_path")
                         mode_name = "cleanup"
                     
-                    # Start with a clean system message
                     system_message = base_message.strip() if base_message else ""
-                    
                     ConfigManager.console_print(f"Retrieved {mode_name} base message from settings: {system_message}")
                     
-                    if not file_path:
-                        ConfigManager.console_print("No file path set, using only the system message from settings")
-                    elif not os.path.exists(file_path):
-                        ConfigManager.console_print(f"File path set but file not found: {file_path}, using only the system message from settings")
-                    
-                    # Append file contents if file path exists and is not empty
                     if file_path and os.path.exists(file_path):
                         try:
                             with open(file_path, 'r', encoding='utf-8') as file:
                                 file_content = file.read().strip()
-                                if file_content:  # Only append if file has content
+                                if file_content:
                                     if system_message:
                                         system_message = f"{system_message}\n\n{file_content}"
                                     else:
                                         system_message = file_content
-                                    ConfigManager.console_print(f"Added fresh file content from {file_path}")
                         except Exception as e:
                             ConfigManager.console_print(f"Error reading system message file: {str(e)}")
                     
@@ -254,7 +242,6 @@ class WhisperWriterApp(QObject):
                         ConfigManager.console_print("Warning: No system message found, using original transcription")
                         return result
                     
-                    ConfigManager.console_print(f"Final system message being sent to LLM: {system_message}")
                     processed_result = self.llm_processor.process_text(result, system_message)
                     if processed_result:
                         result = processed_result.strip()
@@ -265,7 +252,6 @@ class WhisperWriterApp(QObject):
                     ConfigManager.console_print(f"Error processing text through LLM: {str(e)}")
                     return result
 
-            # Type the result
             self.input_simulator.typewrite(result)
             
             if ConfigManager.get_config_value('misc', 'noise_on_completion'):
@@ -277,7 +263,6 @@ class WhisperWriterApp(QObject):
                 self.key_listener.start()
 
         finally:
-            # Re-enable key listener
             if self.key_listener:
                 self.key_listener.start()
 
@@ -286,22 +271,19 @@ class WhisperWriterApp(QObject):
         if not self.llm_processor:
             return
         
-        # Store all clipboard formats
         saved_formats = {}
         win32clipboard.OpenClipboard()
         
         try:
-            # Get the list of available formats
             format_id = win32clipboard.EnumClipboardFormats(0)
             while format_id:
                 try:
                     data = win32clipboard.GetClipboardData(format_id)
                     saved_formats[format_id] = data
                 except:
-                    pass  # Skip formats we can't handle
+                    pass
                 format_id = win32clipboard.EnumClipboardFormats(format_id)
             
-            # Get the text content
             clipboard_text = saved_formats.get(win32con.CF_UNICODETEXT)
             win32clipboard.CloseClipboard()
 
@@ -309,57 +291,39 @@ class WhisperWriterApp(QObject):
                 ConfigManager.console_print("No text in clipboard")
                 return
             
-            ConfigManager.console_print(f"Processing clipboard text: {clipboard_text[:100]}...")
-            
-            # Get the base system message
             base_message = ConfigManager.get_config_value("llm_post_processing", "text_cleanup_system_message")
             file_path = ConfigManager.get_config_value("llm_post_processing", "text_cleanup_system_message_file_path")
-            
-            # Start with a clean system message
             system_message = base_message.strip() if base_message else ""
             
-            ConfigManager.console_print(f"Base cleanup system message: {system_message}")
-            
-            # Append file contents if file path exists and is not empty
             if file_path and os.path.exists(file_path):
                 try:
-                    ConfigManager.console_print(f"Reading cleanup instructions from file: {file_path}")
                     with open(file_path, 'r', encoding='utf-8') as file:
                         file_content = file.read().strip()
-                        if file_content:  # Only append if file has content
+                        if file_content:
                             if system_message:
                                 system_message = f"{system_message}\n\n{file_content}"
                             else:
                                 system_message = file_content
-                            ConfigManager.console_print("Successfully added file content to cleanup instructions")
                 except Exception as e:
                     ConfigManager.console_print(f"Error reading cleanup system message file: {str(e)}")
             
             if not system_message:
-                ConfigManager.console_print("Warning: No cleanup system message found")
                 return
             
-            ConfigManager.console_print(f"Final cleanup system message: {system_message}")
-            
-            # Run through LLM cleanup
             cleaned_text = self.llm_processor.process_text(clipboard_text, system_message)
             
             if cleaned_text and cleaned_text != clipboard_text:
                 try:
-                    # Simulate keyboard events with proper cleanup
                     keyboard = Controller()
-                    
-                    # First set the cleaned text to clipboard
                     win32clipboard.OpenClipboard()
                     win32clipboard.EmptyClipboard()
                     win32clipboard.SetClipboardText(cleaned_text)
                     win32clipboard.CloseClipboard()
                     
                     try:
-                        # Delete selected text and paste cleaned text
                         keyboard.press(Key.delete)
                         keyboard.release(Key.delete)
-                        time.sleep(0.1)  # Small delay after delete
+                        time.sleep(0.1)
                         
                         with keyboard.pressed(Key.ctrl):
                             keyboard.press('v')
@@ -369,29 +333,24 @@ class WhisperWriterApp(QObject):
                             AudioPlayer(os.path.join('assets', 'beep.wav')).play(block=True)
                             
                     finally:
-                        # Ensure all keys are released
                         keyboard.release(Key.ctrl)
                         keyboard.release('v')
                         keyboard.release(Key.delete)
                         
-                        # Restore original clipboard content
-                        time.sleep(0.1)  # Wait for paste to complete
+                        time.sleep(0.1)
                         win32clipboard.OpenClipboard()
                         win32clipboard.EmptyClipboard()
                         for format_id, data in saved_formats.items():
                             try:
                                 win32clipboard.SetClipboardData(format_id, data)
                             except:
-                                pass  # Skip if we can't restore a particular format
+                                pass
                         win32clipboard.CloseClipboard()
                         
-                    # Clear the key chord state
                     self.key_listener.text_cleanup_chord.pressed_keys.clear()
                     
                 except Exception as e:
                     ConfigManager.console_print(f"Error simulating keyboard: {str(e)}")
-            else:
-                ConfigManager.console_print("Text unchanged after LLM processing")
             
         except Exception as e:
             ConfigManager.console_print(f"Error cleaning text: {str(e)}")
@@ -399,8 +358,7 @@ class WhisperWriterApp(QObject):
             try:
                 win32clipboard.CloseClipboard()
             except:
-                pass  # Ensure clipboard is closed even if an error occurred
-            # Ensure key listener is restarted
+                pass
             self.key_listener.start()
 
     def run(self):
