@@ -81,9 +81,9 @@ class ResultThread(QThread):
             self.is_recording = True
             self.mutex.unlock()
 
-            self.statusSignal.emit('recording', self.use_llm)
             ConfigManager.console_print('Recording...')
             audio_data = self._record_audio()
+            # UI update happens inside _record_audio after stream is ready
 
             if not self.is_running:
                 return
@@ -141,7 +141,7 @@ class ResultThread(QThread):
         continuous_timeout = ConfigManager.get_config_value('recording_options', 'continuous_timeout')
         recording_mode = recording_options.get('recording_mode') or 'continuous'
 
-        initial_frames_to_skip = int(0.15 * self.sample_rate / frame_size)
+        initial_frames_to_skip = 0  # No initial frames to skip
 
         vad = None
         if recording_mode in ('voice_activity_detection', 'continuous'):
@@ -149,20 +149,31 @@ class ResultThread(QThread):
             speech_detected = False
             silent_frame_count = 0
 
+        # Pre-roll buffer: keeps last 0.5s of audio before recording starts
+        preroll_frames = int(0.5 * self.sample_rate)
+        preroll_buffer = deque(maxlen=preroll_frames)
         audio_buffer = deque(maxlen=frame_size)
         recording = []
         last_speech_time = time.time()  # Track when we last heard speech
         data_ready = Event()
 
+        stream_started = Event()
+
         def audio_callback(indata, frames, time, status):
             if status:
                 ConfigManager.console_print(f"Audio callback status: {status}")
             audio_buffer.extend(indata[:, 0])
+            preroll_buffer.extend(indata[:, 0])
+            if not stream_started.is_set():
+                stream_started.set()  # Signal that stream is ready
+                self.statusSignal.emit('recording', self.use_llm)  # Now update UI
             data_ready.set()
 
         with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                            blocksize=frame_size, device=recording_options.get('sound_device'),
+                            blocksize=frame_size//4, device=recording_options.get('sound_device'),
                             callback=audio_callback):
+            # Prepend pre-roll audio so we don't miss the start
+            recording.extend(list(preroll_buffer))
             while self.is_running and self.is_recording:
                 data_ready.wait()
                 data_ready.clear()

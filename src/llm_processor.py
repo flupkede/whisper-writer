@@ -5,7 +5,7 @@ from utils import ConfigManager
 from keyring_manager import KeyringManager
 from openai import OpenAI
 from anthropic import Anthropic
-import google.generativeai as genai
+import google.genai as genai
 import importlib
 import ollama
 from groq import Groq

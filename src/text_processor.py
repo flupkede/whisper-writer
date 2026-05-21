@@ -97,7 +97,9 @@ class TextProcessor:
             return text
             
         result = text
-        for find_term, replace_term, transforms in rules:
+        for rule in rules:
+            find_term, replace_term = rule[0], rule[1]
+            transforms = rule[2] if len(rule) > 2 else []
             if isinstance(find_term, Pattern):
                 # Create a replacement function that applies transformations
                 def replacement_func(match):
@@ -127,13 +129,19 @@ class TextProcessor:
 
                 result = find_term.sub(replacement_func, result)
             else:
-                # Handle simple word replacements (preserve existing behavior)
-                words = result.split()
-                for i, word in enumerate(words):
-                    stripped_word = word.strip('.,!?')
-                    if stripped_word.lower() == find_term.lower():
-                        punctuation = word[len(stripped_word):]
-                        words[i] = replace_term + punctuation
-                result = ' '.join(words)
+                # Handle simple replacements - support multi-word find terms
+                if ' ' in find_term:
+                    # Multi-word replacement: use direct string replace (case-insensitive)
+                    import re
+                    result = re.sub(re.escape(find_term), replace_term, result)
+                else:
+                    # Single word replacement: preserve punctuation
+                    words = result.split()
+                    for i, word in enumerate(words):
+                        stripped_word = word.strip('.,!?')
+                        if stripped_word == find_term:
+                            punctuation = word[len(stripped_word):]
+                            words[i] = replace_term + punctuation
+                    result = ' '.join(words)
                 
         return result

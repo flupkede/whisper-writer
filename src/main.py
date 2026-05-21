@@ -1,3 +1,4 @@
+import torch  # Must be imported first before ctranslate2
 import os
 import sys
 import time
@@ -88,6 +89,9 @@ class WhisperWriterApp(QObject):
 
         self.tray_icon.setContextMenu(tray_menu)
         self.tray_icon.show()
+        # Force tray icon to appear immediately
+        from PyQt5.QtCore import QTimer
+        QTimer.singleShot(500, lambda: self.tray_icon.showMessage('WhisperWriter', 'Ready', QSystemTrayIcon.Information, 1000))
 
     def cleanup(self):
         if self.key_listener:

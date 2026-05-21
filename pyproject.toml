@@ -47,8 +47,8 @@ dependencies = [
 
     # Local transcription and LLM support
     # Run 'pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126' AFTER 'pip install .' to install CUDA-compatible versions of torch and torchaudio
-    "torch==2.6.0",
-    "torchaudio==2.6.0",
+    "torch>=2.6.0",
+    "torchaudio>=2.6.0",
     "faster-whisper>=1.1.1",
     "ctranslate2>=4.5.0",
     "vosk>=0.3.45",

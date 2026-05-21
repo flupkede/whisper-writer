@@ -82,6 +82,25 @@ def check_bundled_cuda():
 # Set CUDA paths before anything else
 set_cuda_paths()
 
+# Single instance check via lock file
+import tempfile
+lockfile = os.path.join(tempfile.gettempdir(), 'whisperwriter.lock')
+
+import msvcrt
+try:
+    lock_handle = open(lockfile, 'w')
+    msvcrt.locking(lock_handle.fileno(), msvcrt.LK_NBLCK, 1)
+except (IOError, OSError):
+    print('WhisperWriter is already running. Exiting.')
+    sys.exit(0)
+
 print('Starting WhisperWriter...')
 load_dotenv()
 subprocess.run([sys.executable, os.path.join('src', 'main.py')])
+
+# Release lock on exit
+try:
+    msvcrt.locking(lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
+    lock_handle.close()
+except Exception:
+    pass
