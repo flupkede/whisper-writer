@@ -15,31 +15,10 @@ from media_controller import MediaController
 
 
 class ResultThread(QThread):
-    """
-    A thread class for handling audio recording, transcription, and result processing.
-
-    This class manages the entire process of:
-    1. Recording audio from the microphone
-    2. Detecting speech and silence
-    3. Saving the recorded audio as numpy array
-    4. Transcribing the audio
-    5. Emitting the transcription result
-
-    Signals:
-        statusSignal: Emits the current status of the thread (e.g., 'recording', 'transcribing', 'idle')
-        resultSignal: Emits the transcription result
-    """
-
     statusSignal = pyqtSignal(str, bool)
     resultSignal = pyqtSignal(str)
 
     def __init__(self, local_model=None, use_llm=False):
-        """
-        Initialize the ResultThread.
-
-        :param local_model: Local transcription model (if applicable)
-        :param use_llm: Boolean indicating whether to use LLM mode
-        """
         super().__init__()
         self.local_model = local_model
         self.use_llm = use_llm
@@ -50,16 +29,14 @@ class ResultThread(QThread):
         self.stop_event = Event()
         self.media_controller = MediaController()
         self.last_audio_time = time.time()
-        self.is_transcribing = False  # New flag to track transcription state
+        self.is_transcribing = False
 
     def stop_recording(self):
-        """Stop the current recording session."""
         self.mutex.lock()
         self.is_recording = False
         self.mutex.unlock()
 
     def stop(self):
-        """Stop the entire thread execution."""
         self.mutex.lock()
         self.is_running = False
         self.mutex.unlock()
@@ -67,12 +44,10 @@ class ResultThread(QThread):
         self.wait()
 
     def run(self):
-        """Main execution method for the thread."""
         try:
             if not self.is_running:
                 return
 
-            # Only control media if the setting is enabled
             if ConfigManager.get_config_value('misc', 'pause_media_during_recording'):
                 self.media_controller.pause_media()
                 self.media_controller.was_playing = True
@@ -92,11 +67,10 @@ class ResultThread(QThread):
                 self.statusSignal.emit('idle', self.use_llm)
                 return
 
-            self.is_transcribing = True  # Set transcribing flag
+            self.is_transcribing = True
             self.statusSignal.emit('transcribing', self.use_llm)
             ConfigManager.console_print('Transcribing...')
 
-            # Time the transcription process
             start_time = time.time()
             result = transcribe(audio_data, self.local_model)
             end_time = time.time()
@@ -110,11 +84,9 @@ class ResultThread(QThread):
             self.statusSignal.emit('idle', self.use_llm)
             self.resultSignal.emit(result)
 
-            # Reset transcribing flag and update last_audio_time after successful transcription
             self.is_transcribing = False
             self.last_audio_time = time.time()
 
-            # Only resume media if the setting is enabled
             if ConfigManager.get_config_value('misc', 'pause_media_during_recording'):
                 self.media_controller.resume_media()
 
@@ -124,14 +96,9 @@ class ResultThread(QThread):
             self.statusSignal.emit('error', self.use_llm)
             self.resultSignal.emit('')
         finally:
-            self.is_transcribing = False  # Ensure flag is reset
+            self.is_transcribing = False
 
     def _record_audio(self):
-        """
-        Record audio from the microphone and save it to a temporary file.
-
-        :return: numpy array of audio data, or None if the recording is too short
-        """
         recording_options = ConfigManager.get_config_section('recording_options')
         self.sample_rate = recording_options.get('sample_rate') or 16000
         frame_duration_ms = 30
@@ -154,7 +121,7 @@ class ResultThread(QThread):
         preroll_buffer = deque(maxlen=preroll_frames)
         audio_buffer = deque(maxlen=frame_size)
         recording = []
-        last_speech_time = time.time()  # Track when we last heard speech
+        last_speech_time = time.time()
         data_ready = Event()
 
         stream_started = Event()
@@ -189,10 +156,9 @@ class ResultThread(QThread):
                     initial_frames_to_skip -= 1
                     continue
 
-                # Check for speech in the current frame
                 if recording_mode == 'voice_activity_detection' or recording_mode == 'continuous':
                     if vad and vad.is_speech(frame.tobytes(), self.sample_rate):
-                        last_speech_time = time.time()  # Update the last speech time
+                        last_speech_time = time.time()
                         if recording_mode == 'continuous':
                             silent_frame_count = 0
                         if not speech_detected:
@@ -202,17 +168,15 @@ class ResultThread(QThread):
                         if recording_mode == 'continuous':  
                             silent_frame_count += 1
 
-                # Check for continuous mode silence timeout
                 if (recording_mode == 'continuous' and 
                     continuous_timeout > 0 and 
                     time.time() - last_speech_time > continuous_timeout):
                     ConfigManager.console_print(f"[DEBUG] No audio detected for {continuous_timeout} seconds. Stopping continuous recording.")
-                    self.is_running = False  # Stop the entire thread
-                    self.is_recording = False  # Stop recording
-                    self.statusSignal.emit('idle', False)  # Update status window
-                    return None  # Return None to skip transcription
+                    self.is_running = False
+                    self.is_recording = False
+                    self.statusSignal.emit('idle', False)
+                    return None
 
-                # Check for normal silence detection
                 if recording_mode == 'voice_activity_detection' or recording_mode == 'continuous':
                     if speech_detected and silent_frame_count > silence_frames:
                         break
