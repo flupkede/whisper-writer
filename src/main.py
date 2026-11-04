@@ -15,6 +15,7 @@ from result_thread import ResultThread
 from ui.main_window import MainWindow
 from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
+from ui.recording_widget import RecordingWidget
 from transcription import create_local_model
 from input_simulation import InputSimulator
 from recorder_thread import RecorderThread
@@ -67,6 +68,7 @@ class WhisperWriterApp(QObject):
 
         self.result_thread = None
         self.recorder_thread = None
+        self.recording_widget = None
         self._retiring_recorders = []
         self.llm_processor = LLMProcessor() if ConfigManager.get_config_value('llm_post_processing', 'enabled') else None
 
@@ -105,6 +107,7 @@ class WhisperWriterApp(QObject):
         for thread in list(self._retiring_recorders):
             if thread.isRunning():
                 thread.stop()
+        self.close_recording_widget()
         if self.input_simulator:
             self.input_simulator.cleanup()
 
@@ -289,8 +292,33 @@ class WhisperWriterApp(QObject):
 
         self.recorder_thread = RecorderThread()
         self.recorder_thread.statusSignal.connect(self.on_recorder_status)
+        self.recorder_thread.levelSignal.connect(self.on_recorder_level)
         self.recorder_thread.start()
         self.set_recording_indicator(True)
+
+        self.recording_widget = RecordingWidget()
+        self.recording_widget.pauseClicked.connect(self.on_recorder_pause)
+        self.recording_widget.stopClicked.connect(self.recorder_thread.stop_recording)
+        self.recording_widget.show()
+
+    def on_recorder_pause(self):
+        """Toggle pause on the active record-all thread and update the widget."""
+        if self.recorder_thread and self.recorder_thread.isRunning():
+            self.recorder_thread.toggle_pause()
+            self.recording_widget.set_paused(self.recorder_thread.paused)
+
+    def on_recorder_level(self, level, elapsed_seconds):
+        """Feed audio level and elapsed time to the recording widget."""
+        # Ignore signals from a retired thread so it cannot feed the new widget.
+        if self.sender() is not self.recorder_thread:
+            return
+        if self.recording_widget:
+            self.recording_widget.update_level(level, elapsed_seconds)
+
+    def close_recording_widget(self):
+        if self.recording_widget:
+            self.recording_widget.close()
+            self.recording_widget = None
 
     def set_recording_indicator(self, active):
         """Persistent tray indicator while the record-all recording is running."""
@@ -311,13 +339,16 @@ class WhisperWriterApp(QObject):
             text = 'Recording microphone + system audio started. Press F6 again to stop.'
         elif message == 'recording_all_stopped':
             self.set_recording_indicator(False)
+            self.close_recording_widget()
             return
         elif message.startswith('recording_all_saved:'):
             text = f'Recording saved: {message.split(":", 1)[1]}'
             self.set_recording_indicator(False)
+            self.close_recording_widget()
         elif message.startswith('recording_all_error:'):
             text = f'Recording failed: {message.split(":", 1)[1]}'
             self.set_recording_indicator(False)
+            self.close_recording_widget()
         else:
             return
         self.tray_icon.showMessage('WhisperWriter', text,

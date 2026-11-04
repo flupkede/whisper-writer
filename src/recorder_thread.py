@@ -15,6 +15,7 @@ class RecorderThread(QThread):
     and saves the mix as a WAV file in ~/Recordings.
     """
     statusSignal = pyqtSignal(str, bool)  # (message, is_error)
+    levelSignal = pyqtSignal(float, float)  # (audio level 0..1, elapsed seconds)
 
     def __init__(self):
         super().__init__()
@@ -22,7 +23,14 @@ class RecorderThread(QThread):
         self.is_recording = False
         self.is_running = True
         self.stop_requested = False
+        self.paused = False
+        self.recorded_frames = 0
         self.sample_rate = 48000
+
+    def toggle_pause(self):
+        self.mutex.lock()
+        self.paused = not self.paused
+        self.mutex.unlock()
 
     def stop_recording(self):
         self.mutex.lock()
@@ -66,12 +74,12 @@ class RecorderThread(QThread):
             def loopback_callback(indata, frames, time_info, status):
                 if status:
                     ConfigManager.console_print(f'Loopback status: {status}')
-                loopback_blocks.append(indata.copy())
+                self._handle_audio(indata, loopback_blocks, count_frames=False)
 
             def mic_callback(indata, frames, time_info, status):
                 if status:
                     ConfigManager.console_print(f'Mic status: {status}')
-                mic_blocks.append(indata.copy())
+                self._handle_audio(indata, mic_blocks, count_frames=True)
 
             self.mutex.lock()
             if self.stop_requested:
@@ -98,6 +106,23 @@ class RecorderThread(QThread):
             ConfigManager.console_print(f'Error in RecorderThread: {str(e)}')
             traceback.print_exc()
             self.statusSignal.emit(f'recording_all_error:{str(e)}', True)
+
+    def _handle_audio(self, indata, blocks, count_frames=False):
+        """Buffer audio unless paused; emit level + elapsed time for the widget.
+
+        Only one stream counts frames (the mic), mirroring how _save_mix
+        derives duration from the longest stream — counting both would
+        double the elapsed time.
+        """
+        self.mutex.lock()
+        paused = self.paused
+        if not paused:
+            blocks.append(indata.copy())
+            if count_frames:
+                self.recorded_frames += len(indata)
+        self.mutex.unlock()
+        rms = float(np.sqrt(np.mean(indata.astype(np.float64) ** 2))) / 32768.0
+        self.levelSignal.emit(rms if not paused else 0.0, self.recorded_frames / self.sample_rate)
 
     def _save_mix(self, loopback_blocks, mic_blocks, file_path):
         """Mix loopback (stereo) and mic (mono) into one stereo WAV file."""
