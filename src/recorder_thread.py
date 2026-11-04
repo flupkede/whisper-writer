@@ -2,12 +2,25 @@ import os
 import time
 import wave
 import traceback
+import subprocess
 import numpy as np
 import sounddevice as sd
+import soundfile as sf
+import torch
+import torchaudio
 import pyaudiowpatch as pa
 from PyQt5.QtCore import QThread, QMutex, pyqtSignal
 
+from transcription import transcribe
 from utils import ConfigManager
+
+CLAUDE_SYNTHESIS_MODEL = 'haiku'
+CLAUDE_SYNTHESIS_TIMEOUT_S = 300
+SYNTHESIS_PROMPT = (
+    'The text below is a transcript of a recorded conversation or audio. '
+    'Write a concise synthesis: main points, decisions and action items. '
+    'Answer in the language of the transcript.\n\nTranscript:\n'
+)
 
 
 class RecorderThread(QThread):
@@ -18,8 +31,9 @@ class RecorderThread(QThread):
     statusSignal = pyqtSignal(str, bool)  # (message, is_error)
     levelSignal = pyqtSignal(float, float)  # (audio level 0..1, elapsed seconds)
 
-    def __init__(self):
+    def __init__(self, local_model=None):
         super().__init__()
+        self.local_model = local_model
         self.mutex = QMutex()
         self.is_recording = False
         self.is_running = True
@@ -129,10 +143,12 @@ class RecorderThread(QThread):
                 mic_stream.close()
 
             wrote_file = self._save_mix(loopback_blocks, mic_blocks, file_path)
-            if wrote_file:
-                self.statusSignal.emit(f'recording_all_saved:{file_path}', False)
-            else:
+            if not wrote_file:
                 self.statusSignal.emit('recording_all_stopped', False)
+                return
+
+            self.statusSignal.emit(f'recording_all_saved:{file_path}', False)
+            self._transcribe_and_synthesize(file_path)
 
         except Exception as e:
             ConfigManager.console_print(f'Error in RecorderThread: {str(e)}')
@@ -194,3 +210,55 @@ class RecorderThread(QThread):
         duration = frames / self.sample_rate
         ConfigManager.console_print(f'RecorderThread: saved {file_path} ({duration:.1f}s)')
         return True
+
+    def _transcribe_and_synthesize(self, wav_path):
+        """Transcribe the saved WAV and write transcript + claude synthesis next to it."""
+        try:
+            self.statusSignal.emit('recording_all_transcribing', False)
+
+            target_rate = ConfigManager.get_config_section('recording_options').get('sample_rate') or 16000
+            data, rate = sf.read(wav_path, dtype='int16')
+            mono = torch.from_numpy(data.astype(np.float32)).mean(dim=1)
+            if rate != target_rate:
+                mono = torchaudio.functional.resample(mono, rate, target_rate)
+            audio_16k = mono.clamp_(-32768, 32767).to(torch.int16).numpy()
+
+            transcript = transcribe(audio_16k, self.local_model)
+
+            base, _ = os.path.splitext(wav_path)
+            transcript_path = base + '.txt'
+            with open(transcript_path, 'w', encoding='utf-8') as f:
+                f.write(transcript)
+            ConfigManager.console_print(f'RecorderThread: transcript written to {transcript_path}')
+
+            if not transcript.strip():
+                self.statusSignal.emit(f'recording_all_done:{transcript_path}|no speech detected', False)
+                return
+
+            synthesis_path = base + '_synthesis.md'
+            synthesis = self._claude_synthesis(transcript)
+            with open(synthesis_path, 'w', encoding='utf-8') as f:
+                f.write(synthesis)
+            ConfigManager.console_print(f'RecorderThread: synthesis written to {synthesis_path}')
+
+            self.statusSignal.emit(f'recording_all_done:{transcript_path}|{synthesis_path}', False)
+
+        except FileNotFoundError:
+            ConfigManager.console_print('RecorderThread: claude CLI not found; transcript saved without synthesis.')
+            self.statusSignal.emit('recording_all_synthesis_failed:claude CLI not found', False)
+        except Exception as e:
+            ConfigManager.console_print(f'RecorderThread: transcribe/synthesize error: {e}')
+            traceback.print_exc()
+            self.statusSignal.emit(f'recording_all_synthesis_failed:{e}', True)
+
+    def _claude_synthesis(self, transcript):
+        """Ask the claude CLI (print mode) for a synthesis of the transcript."""
+        result = subprocess.run(
+            ['claude', '-p', '--model', CLAUDE_SYNTHESIS_MODEL],
+            input=SYNTHESIS_PROMPT + transcript,
+            capture_output=True, text=True, encoding='utf-8',
+            timeout=CLAUDE_SYNTHESIS_TIMEOUT_S, shell=True,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f'claude exit {result.returncode}: {result.stderr.strip()[:200]}')
+        return result.stdout

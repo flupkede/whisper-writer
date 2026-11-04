@@ -333,7 +333,7 @@ class WhisperWriterApp(QObject):
             self._retiring_recorders.append(retiring)
             return
 
-        self.recorder_thread = RecorderThread()
+        self.recorder_thread = RecorderThread(self.local_model)
         self.recorder_thread.statusSignal.connect(self.on_recorder_status)
         self.recorder_thread.levelSignal.connect(self.on_recorder_level)
         self.recorder_thread.start()
@@ -380,12 +380,25 @@ class WhisperWriterApp(QObject):
             return
         if message == 'recording_all_started':
             text = 'Recording microphone + system audio started. Press F6 again to stop.'
+        elif message == 'recording_all_transcribing':
+            if self.recording_widget:
+                self.recording_widget.set_transcribing()
+            return
         elif message == 'recording_all_stopped':
             self.set_recording_indicator(False)
             self.close_recording_widget()
             return
         elif message.startswith('recording_all_saved:'):
-            text = f'Recording saved: {message.split(":", 1)[1]}'
+            # Recording phase done; keep the widget open during transcription.
+            self.set_recording_indicator(False)
+            return
+        elif message.startswith('recording_all_done:'):
+            transcript_path, _, synthesis = message.split(':', 1)[1].partition('|')
+            text = f'Transcript: {transcript_path}\nSynthesis: {synthesis}'
+            self.set_recording_indicator(False)
+            self.close_recording_widget()
+        elif message.startswith('recording_all_synthesis_failed:'):
+            text = f'Transcript saved, synthesis failed: {message.split(":", 1)[1]}'
             self.set_recording_indicator(False)
             self.close_recording_widget()
         elif message.startswith('recording_all_error:'):

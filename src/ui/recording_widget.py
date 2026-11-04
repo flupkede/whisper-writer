@@ -83,6 +83,14 @@ class RecordingWidget(BaseWindow):
     def set_paused(self, paused):
         self.pause_button.setText('▶' if paused else '⏸')
 
+    def set_transcribing(self):
+        """Recording done, transcription running: freeze the buttons and label."""
+        self.pause_button.setEnabled(False)
+        self.stop_button.setEnabled(False)
+        self.led_timer.stop()
+        self.set_led(False)
+        self.time_label.setText('Transcribing…')
+
     def show(self):
         """Position the widget in the bottom-right corner of the screen."""
         screen = QApplication.primaryScreen().availableGeometry()
