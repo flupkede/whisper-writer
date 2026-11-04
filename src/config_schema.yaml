@@ -133,6 +133,10 @@ recording_options:
     value: null
     type: str
     description: "The keyboard shortcut to clean up selected text through LLM. Separate keys with a '+'."
+  record_all_key:
+    value: f6
+    type: str
+    description: "The keyboard shortcut to toggle recording of microphone + system audio (saved as WAV in ~/Recordings, no transcription). Press again to stop and save. Separate keys with a '+'."
   input_backend:
     value: auto
     type: str

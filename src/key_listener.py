@@ -317,6 +317,7 @@ class KeyListener:
         self.llm_key_chord = None
         self.llm_instruction_key_chord = None
         self.text_cleanup_chord = None
+        self.record_all_chord = None
         self.callbacks = {
             "on_activate": [],
             "on_deactivate": [],
@@ -324,7 +325,8 @@ class KeyListener:
             "on_deactivate_with_llm": [],
             "on_activate_with_llm_instruction": [],
             "on_deactivate_with_llm_instruction": [],
-            "on_text_cleanup": []
+            "on_text_cleanup": [],
+            "on_toggle_record_all": []
         }
         self.load_activation_keys()
         self.initialize_backends()
@@ -398,16 +400,19 @@ class KeyListener:
         llm_key = ConfigManager.get_config_value('recording_options', 'llm_cleanup_key')
         llm_instruction_key = ConfigManager.get_config_value('recording_options', 'llm_instruction_key')
         text_cleanup_key = ConfigManager.get_config_value('recording_options', 'text_cleanup_key')
+        record_all_key = ConfigManager.get_config_value('recording_options', 'record_all_key') or 'f6'
         
         main_keys = self.parse_key_combination(main_key)
         llm_keys = self.parse_key_combination(llm_key)
         llm_instruction_keys = self.parse_key_combination(llm_instruction_key)
         text_cleanup_keys = self.parse_key_combination(text_cleanup_key)
+        record_all_keys = self.parse_key_combination(record_all_key)
         
         self.main_key_chord = KeyChord(main_keys)
         self.llm_key_chord = KeyChord(llm_keys)
         self.llm_instruction_key_chord = KeyChord(llm_instruction_keys)
         self.text_cleanup_chord = KeyChord(text_cleanup_keys)
+        self.record_all_chord = KeyChord(record_all_keys)
 
     def parse_key_combination(self, combination_string: str) -> Set[KeyCode | frozenset[KeyCode]]:
         """Parse a string representation of key combination into a set of KeyCodes."""
@@ -510,6 +515,14 @@ class KeyListener:
                 self._trigger_callbacks("on_activate_with_llm_instruction")
             elif was_active_llm_instruction and not is_active_llm_instruction:
                 self._trigger_callbacks("on_deactivate_with_llm_instruction")
+
+        # Check record-all toggle chord (fires on press only)
+        if self.record_all_chord:
+            was_active_record_all = self.record_all_chord.is_active()
+            is_active_record_all = self.record_all_chord.update(key, event_type)
+
+            if not was_active_record_all and is_active_record_all:
+                self._trigger_callbacks("on_toggle_record_all")
 
         # Check text selection cleanup chord
         if self.text_cleanup_chord:

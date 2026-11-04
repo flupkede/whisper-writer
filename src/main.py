@@ -17,6 +17,7 @@ from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from transcription import create_local_model
 from input_simulation import InputSimulator
+from recorder_thread import RecorderThread
 from utils import ConfigManager
 from llm_processor import LLMProcessor
 
@@ -58,12 +59,15 @@ class WhisperWriterApp(QObject):
         self.key_listener.add_callback("on_deactivate_with_llm", self.on_deactivation_with_llm)
         self.key_listener.add_callback("on_deactivate_with_llm_instruction", self.on_deactivation_with_llm_instruction)
         self.key_listener.add_callback("on_text_cleanup", self.handle_text_cleanup)
+        self.key_listener.add_callback("on_toggle_record_all", self.on_toggle_record_all)
 
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
         self.local_model = create_local_model() if not model_options.get('use_api') else None
 
         self.result_thread = None
+        self.recorder_thread = None
+        self._retiring_recorders = []
         self.llm_processor = LLMProcessor() if ConfigManager.get_config_value('llm_post_processing', 'enabled') else None
 
         if not ConfigManager.get_config_value('misc', 'hide_status_window'):
@@ -96,6 +100,11 @@ class WhisperWriterApp(QObject):
     def cleanup(self):
         if self.key_listener:
             self.key_listener.stop()
+        if self.recorder_thread and self.recorder_thread.isRunning():
+            self.recorder_thread.stop()
+        for thread in list(self._retiring_recorders):
+            if thread.isRunning():
+                thread.stop()
         if self.input_simulator:
             self.input_simulator.cleanup()
 
@@ -265,6 +274,55 @@ class WhisperWriterApp(QObject):
         finally:
             if self.key_listener:
                 self.key_listener.start()
+
+    def on_toggle_record_all(self):
+        """
+        Toggle the record-all thread (microphone + system audio via WASAPI loopback).
+        """
+        if self.recorder_thread and self.recorder_thread.isRunning():
+            # Park the stopping thread so it can finish saving without being
+            # garbage-collected mid-run, then start a fresh one.
+            retiring = self.recorder_thread
+            retiring.stop_recording()
+            retiring.finished.connect(lambda t=retiring: self._retiring_recorders.remove(t))
+            self._retiring_recorders.append(retiring)
+
+        self.recorder_thread = RecorderThread()
+        self.recorder_thread.statusSignal.connect(self.on_recorder_status)
+        self.recorder_thread.start()
+        self.set_recording_indicator(True)
+
+    def set_recording_indicator(self, active):
+        """Persistent tray indicator while the record-all recording is running."""
+        if active:
+            self.tray_icon.setIcon(QIcon(os.path.join('assets', 'recording-red.png')))
+            self.tray_icon.setToolTip('Recording mic + system audio... Press F6 to stop')
+        else:
+            self.tray_icon.setIcon(QIcon(os.path.join('assets', 'ww-logo.png')))
+            self.tray_icon.setToolTip('WhisperWriter')
+
+    def on_recorder_status(self, message, is_error):
+        """Show tray notifications for the record-all thread."""
+        # Ignore signals from a retired thread so it cannot clear the
+        # indicator of the thread that is actually recording.
+        if self.sender() is not self.recorder_thread:
+            return
+        if message == 'recording_all_started':
+            text = 'Recording microphone + system audio started. Press F6 again to stop.'
+        elif message == 'recording_all_stopped':
+            self.set_recording_indicator(False)
+            return
+        elif message.startswith('recording_all_saved:'):
+            text = f'Recording saved: {message.split(":", 1)[1]}'
+            self.set_recording_indicator(False)
+        elif message.startswith('recording_all_error:'):
+            text = f'Recording failed: {message.split(":", 1)[1]}'
+            self.set_recording_indicator(False)
+        else:
+            return
+        self.tray_icon.showMessage('WhisperWriter', text,
+                                   QSystemTrayIcon.Critical if is_error else QSystemTrayIcon.Information,
+                                   3000)
 
     def handle_text_cleanup(self):
         """Handle the text selection cleanup shortcut."""
