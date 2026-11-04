@@ -76,7 +76,7 @@ class RecordingWidget(BaseWindow):
         """Called on every audio callback: LED reacts to real sound, timer updates."""
         if level > 0.02:
             self.set_led(True)
-            self.led_timer.start(150)
+            self.led_timer.start(200)
         minutes, seconds = divmod(int(elapsed_seconds), 60)
         self.time_label.setText(f'{minutes:02d}:{seconds:02d}')
 

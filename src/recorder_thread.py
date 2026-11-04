@@ -132,10 +132,13 @@ class RecorderThread(QThread):
                 while self.is_running and self.is_recording:
                     loopback_data = loopback_stream.read(1024, exception_on_overflow=False)
                     mic_data = mic_stream.read(1024, exception_on_overflow=False)
-                    self._handle_audio(np.frombuffer(loopback_data, dtype=np.int16).reshape(-1, 2),
-                                       loopback_blocks, count_frames=False)
-                    self._handle_audio(np.frombuffer(mic_data, dtype=np.int16),
-                                       mic_blocks, count_frames=True)
+                    rms_loopback = self._buffer_audio(
+                        np.frombuffer(loopback_data, dtype=np.int16).reshape(-1, 2),
+                        loopback_blocks, count_frames=False)
+                    rms_mic = self._buffer_audio(
+                        np.frombuffer(mic_data, dtype=np.int16),
+                        mic_blocks, count_frames=True)
+                    self._emit_level(max(rms_loopback, rms_mic))
             finally:
                 loopback_stream.stop_stream()
                 loopback_stream.close()
@@ -158,13 +161,8 @@ class RecorderThread(QThread):
             if pyaudio:
                 pyaudio.terminate()
 
-    def _handle_audio(self, indata, blocks, count_frames=False):
-        """Buffer audio unless paused; emit level + elapsed time for the widget.
-
-        Only one stream counts frames (the mic), mirroring how _save_mix
-        derives duration from the longest stream — counting both would
-        double the elapsed time.
-        """
+    def _buffer_audio(self, indata, blocks, count_frames=False):
+        """Buffer audio unless paused; return its RMS level (0..1)."""
         self.mutex.lock()
         paused = self.paused
         if not paused:
@@ -172,11 +170,18 @@ class RecorderThread(QThread):
             if count_frames:
                 self.recorded_frames += len(indata)
         self.mutex.unlock()
-        rms = float(np.sqrt(np.mean(indata.astype(np.float64) ** 2))) / 32768.0
+        return float(np.sqrt(np.mean(indata.astype(np.float64) ** 2))) / 32768.0
+
+    def _emit_level(self, rms):
+        """Emit the combined level with a perceptual boost, throttled to 20/s."""
         now = time.time()
         if now - self._last_level_emit >= 0.05:
             self._last_level_emit = now
-            self.levelSignal.emit(rms if not paused else 0.0, self.recorded_frames / self.sample_rate)
+            self.mutex.lock()
+            elapsed = self.recorded_frames / self.sample_rate
+            paused = self.paused
+            self.mutex.unlock()
+            self.levelSignal.emit(min(1.0, rms * 6) if not paused else 0.0, elapsed)
 
     def _save_mix(self, loopback_blocks, mic_blocks, file_path):
         """Mix loopback (stereo) and mic (mono) into one stereo WAV file.
