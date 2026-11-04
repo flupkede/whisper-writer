@@ -1,7 +1,7 @@
 import os
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import QApplication, QLabel, QHBoxLayout
+from PyQt5.QtWidgets import QApplication, QLabel, QHBoxLayout, QPushButton
 
 from ui.base_window import BaseWindow
 
@@ -52,17 +52,19 @@ class RecordingWidget(BaseWindow):
         self.main_layout.addLayout(row)
 
     def _make_button(self, text):
-        button = QLabel(text)
-        button.setFont(QFont('Segoe UI', 14))
+        button = QPushButton(text)
+        button.setFont(QFont('Segoe UI', 12))
         button.setFixedSize(28, 28)
-        button.setAlignment(Qt.AlignCenter)
+        button.setCursor(Qt.PointingHandCursor)
         button.setStyleSheet("""
-            QLabel {
+            QPushButton {
                 background-color: rgba(0, 0, 0, 25);
+                border: none;
                 border-radius: 14px;
                 color: #404040;
+                padding: 0px;
             }
-            QLabel:hover { background-color: rgba(0, 0, 0, 50); }
+            QPushButton:hover { background-color: rgba(0, 0, 0, 50); }
         """)
         return button
 
