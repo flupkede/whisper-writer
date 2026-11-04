@@ -35,6 +35,7 @@ dependencies = [
     "pycaw>=20240210",
     "pywin32>=308",
     "comtypes>=1.4.10",
+    "pyaudiowpatch>=0.2.12.6",
     
     # API integrations
     "openai>=1.28.0",

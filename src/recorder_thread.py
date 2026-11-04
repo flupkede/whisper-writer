@@ -4,6 +4,7 @@ import wave
 import traceback
 import numpy as np
 import sounddevice as sd
+import pyaudiowpatch as pa
 from PyQt5.QtCore import QThread, QMutex, pyqtSignal
 
 from utils import ConfigManager
@@ -44,24 +45,36 @@ class RecorderThread(QThread):
         self.mutex.unlock()
         self.wait()
 
-    def _find_loopback_device(self):
-        """Find the default output device under the WASAPI host API."""
-        wasapi_index = None
-        for i, hostapi in enumerate(sd.query_hostapis()):
-            if 'WASAPI' in hostapi['name']:
-                wasapi_index = i
-                break
-        if wasapi_index is None:
-            raise RuntimeError('No WASAPI host API found; loopback recording is only supported on Windows with WASAPI.')
-        default_output = sd.query_hostapis(wasapi_index)['default_output_device']
-        if default_output is None or default_output < 0:
-            raise RuntimeError('No default output device found for loopback recording.')
-        return default_output
+    def _find_loopback_device(self, pyaudio):
+        """Find the default WASAPI loopback device (mirrors the default output)."""
+        try:
+            return pyaudio.get_default_wasapi_loopback()
+        except OSError as e:
+            raise RuntimeError(f'No WASAPI loopback device found: {e}')
+
+    def _find_mic_device(self, pyaudio):
+        """Map the configured sounddevice index to a pyaudio input device by name."""
+        mic_device = ConfigManager.get_config_value('recording_options', 'sound_device')
+        if mic_device is not None:
+            try:
+                mic_name = sd.query_devices(int(mic_device))['name'].strip()
+                for i in range(pyaudio.get_device_count()):
+                    info = pyaudio.get_device_info_by_index(i)
+                    if info['maxInputChannels'] > 0 and info['name'].strip() == mic_name:
+                        return i
+                ConfigManager.console_print(f'RecorderThread: mic device {mic_device} ({mic_name}) not found in pyaudio, using default input.')
+            except (ValueError, TypeError):
+                pass
+        return None  # None = PortAudio default input
 
     def run(self):
+        pyaudio = None
         try:
-            loopback_device = self._find_loopback_device()
-            mic_device = ConfigManager.get_config_value('recording_options', 'sound_device')
+            pyaudio = pa.PyAudio()
+            loopback_device = self._find_loopback_device(pyaudio)
+            loopback_rate = int(loopback_device['defaultSampleRate'])
+            self.sample_rate = loopback_rate
+            mic_index = self._find_mic_device(pyaudio)
 
             recordings_dir = os.path.join(os.path.expanduser('~'), 'Recordings')
             os.makedirs(recordings_dir, exist_ok=True)
@@ -69,17 +82,6 @@ class RecorderThread(QThread):
 
             loopback_blocks = []
             mic_blocks = []
-            wasapi_settings = sd.WasapiSettings(loopback=True)
-
-            def loopback_callback(indata, frames, time_info, status):
-                if status:
-                    ConfigManager.console_print(f'Loopback status: {status}')
-                self._handle_audio(indata, loopback_blocks, count_frames=False)
-
-            def mic_callback(indata, frames, time_info, status):
-                if status:
-                    ConfigManager.console_print(f'Mic status: {status}')
-                self._handle_audio(indata, mic_blocks, count_frames=True)
 
             self.mutex.lock()
             if self.stop_requested:
@@ -91,13 +93,39 @@ class RecorderThread(QThread):
             self.mutex.unlock()
             self.statusSignal.emit('recording_all_started', False)
 
-            with sd.InputStream(samplerate=self.sample_rate, channels=2, dtype='int16',
-                                device=loopback_device, extra_settings=wasapi_settings,
-                                callback=loopback_callback), \
-                 sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                                device=mic_device, callback=mic_callback):
+            # Blocking-mode streams: pyaudiowpatch callback streams crash on
+            # Python 3.14 when a second stream is opened, and sounddevice
+            # cannot coexist with pyaudio in one process (two PortAudio
+            # instances). The thread reads both streams itself.
+            loopback_stream = pyaudio.open(
+                format=pa.paInt16,
+                channels=2,
+                rate=loopback_rate,
+                input=True,
+                input_device_index=loopback_device['index'],
+                frames_per_buffer=1024,
+            )
+            mic_stream = pyaudio.open(
+                format=pa.paInt16,
+                channels=1,
+                rate=loopback_rate,
+                input=True,
+                input_device_index=mic_index,
+                frames_per_buffer=1024,
+            )
+            try:
                 while self.is_running and self.is_recording:
-                    time.sleep(0.1)
+                    loopback_data = loopback_stream.read(1024, exception_on_overflow=False)
+                    mic_data = mic_stream.read(1024, exception_on_overflow=False)
+                    self._handle_audio(np.frombuffer(loopback_data, dtype=np.int16).reshape(-1, 2),
+                                       loopback_blocks, count_frames=False)
+                    self._handle_audio(np.frombuffer(mic_data, dtype=np.int16),
+                                       mic_blocks, count_frames=True)
+            finally:
+                loopback_stream.stop_stream()
+                loopback_stream.close()
+                mic_stream.stop_stream()
+                mic_stream.close()
 
             self._save_mix(loopback_blocks, mic_blocks, file_path)
             self.statusSignal.emit(f'recording_all_saved:{file_path}', False)
@@ -106,6 +134,9 @@ class RecorderThread(QThread):
             ConfigManager.console_print(f'Error in RecorderThread: {str(e)}')
             traceback.print_exc()
             self.statusSignal.emit(f'recording_all_error:{str(e)}', True)
+        finally:
+            if pyaudio:
+                pyaudio.terminate()
 
     def _handle_audio(self, indata, blocks, count_frames=False):
         """Buffer audio unless paused; emit level + elapsed time for the widget.
