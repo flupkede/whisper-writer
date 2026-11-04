@@ -4,7 +4,7 @@ import sys
 import time
 from audioplayer import AudioPlayer
 from pynput.keyboard import Controller, Key
-from PyQt5.QtCore import QObject, QProcess
+from PyQt5.QtCore import QObject, QProcess, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox, QLineEdit
 import win32clipboard
@@ -24,6 +24,10 @@ from llm_processor import LLMProcessor
 
 
 class WhisperWriterApp(QObject):
+    # Emitted from the key-listener thread; handled on the GUI thread,
+    # because QWidget creation is only safe there.
+    toggleRecordAllSignal = pyqtSignal()
+
     def __init__(self):
         """
         Initialize the application, opening settings window if no configuration file is found.
@@ -60,7 +64,8 @@ class WhisperWriterApp(QObject):
         self.key_listener.add_callback("on_deactivate_with_llm", self.on_deactivation_with_llm)
         self.key_listener.add_callback("on_deactivate_with_llm_instruction", self.on_deactivation_with_llm_instruction)
         self.key_listener.add_callback("on_text_cleanup", self.handle_text_cleanup)
-        self.key_listener.add_callback("on_toggle_record_all", self.on_toggle_record_all)
+        self.key_listener.add_callback("on_toggle_record_all", self.toggleRecordAllSignal.emit)
+        self.toggleRecordAllSignal.connect(self.on_toggle_record_all)
 
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
