@@ -85,6 +85,16 @@ class WhisperWriterApp(QObject):
 
         tray_menu = QMenu()
 
+        record_all_action = QAction('Record mic + system audio (F6)', self.app)
+        record_all_action.triggered.connect(self.on_toggle_record_all)
+        tray_menu.addAction(record_all_action)
+
+        voice_action = QAction('Voice to text (F9)', self.app)
+        voice_action.triggered.connect(self.on_menu_voice_toggle)
+        tray_menu.addAction(voice_action)
+
+        tray_menu.addSeparator()
+
         settings_action = QAction('Settings', self.app)
         settings_action.triggered.connect(self.settings_window.show)
         tray_menu.addAction(settings_action)
@@ -277,6 +287,17 @@ class WhisperWriterApp(QObject):
         finally:
             if self.key_listener:
                 self.key_listener.start()
+
+    def on_menu_voice_toggle(self):
+        """
+        Menu equivalent of the F9 activation: start recording, or stop the
+        running one regardless of recording mode (menu clicks have no key
+        release, so hold_to_record would otherwise never stop).
+        """
+        if self.result_thread and self.result_thread.isRunning():
+            self.result_thread.stop_recording()
+            return
+        self.on_activation()
 
     def on_toggle_record_all(self):
         """
