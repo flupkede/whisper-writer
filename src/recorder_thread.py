@@ -26,6 +26,7 @@ class RecorderThread(QThread):
         self.stop_requested = False
         self.paused = False
         self.recorded_frames = 0
+        self._last_level_emit = 0.0
         self.sample_rate = 48000
 
     def toggle_pause(self):
@@ -153,7 +154,10 @@ class RecorderThread(QThread):
                 self.recorded_frames += len(indata)
         self.mutex.unlock()
         rms = float(np.sqrt(np.mean(indata.astype(np.float64) ** 2))) / 32768.0
-        self.levelSignal.emit(rms if not paused else 0.0, self.recorded_frames / self.sample_rate)
+        now = time.time()
+        if now - self._last_level_emit >= 0.05:
+            self._last_level_emit = now
+            self.levelSignal.emit(rms if not paused else 0.0, self.recorded_frames / self.sample_rate)
 
     def _save_mix(self, loopback_blocks, mic_blocks, file_path):
         """Mix loopback (stereo) and mic (mono) into one stereo WAV file."""

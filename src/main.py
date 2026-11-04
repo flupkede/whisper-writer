@@ -310,11 +310,12 @@ class WhisperWriterApp(QObject):
         """
         if self.recorder_thread and self.recorder_thread.isRunning():
             # Park the stopping thread so it can finish saving without being
-            # garbage-collected mid-run, then start a fresh one.
+            # garbage-collected mid-run, then stop (do NOT start a new one).
             retiring = self.recorder_thread
             retiring.stop_recording()
             retiring.finished.connect(lambda t=retiring: self._retiring_recorders.remove(t))
             self._retiring_recorders.append(retiring)
+            return
 
         self.recorder_thread = RecorderThread()
         self.recorder_thread.statusSignal.connect(self.on_recorder_status)
