@@ -163,6 +163,7 @@ class RecorderThread(QThread):
         """Mix loopback (stereo) and mic (mono) into one stereo WAV file."""
         loopback = np.concatenate(loopback_blocks) if loopback_blocks else np.empty((0, 2), dtype=np.int16)
         mic = np.concatenate(mic_blocks) if mic_blocks else np.empty((0, 1), dtype=np.int16)
+        mic = mic.reshape(-1, 1)
 
         frames = max(len(loopback), len(mic))
         if frames == 0:
