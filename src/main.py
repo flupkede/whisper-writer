@@ -165,6 +165,14 @@ class WhisperWriterApp(QObject):
             elif recording_mode == 'continuous':
                 self.stop_result_thread()
             return
+
+        # Refuse F9 while a record-all recording is active: the two audio
+        # bindings (sounddevice / pyaudiowpatch) cannot share the process.
+        if self.recorder_thread and self.recorder_thread.isRunning():
+            self.tray_icon.showMessage('WhisperWriter',
+                                       'Stop the mic+system recording (F6) first.',
+                                       QSystemTrayIcon.Warning, 3000)
+            return
         
         # If we get here, no thread is running, so start one
         self.use_llm = use_llm
