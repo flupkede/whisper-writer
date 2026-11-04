@@ -308,6 +308,14 @@ class WhisperWriterApp(QObject):
         """
         Toggle the record-all thread (microphone + system audio via WASAPI loopback).
         """
+        # F9 uses the sounddevice PortAudio instance; running both bindings at
+        # once is unsupported (see recorder_thread.py), so refuse politely.
+        if self.result_thread and self.result_thread.isRunning():
+            self.tray_icon.showMessage('WhisperWriter',
+                                       'Stop the voice recording (F9) first.',
+                                       QSystemTrayIcon.Warning, 3000)
+            return
+
         if self.recorder_thread and self.recorder_thread.isRunning():
             # Park the stopping thread so it can finish saving without being
             # garbage-collected mid-run, then stop (do NOT start a new one).

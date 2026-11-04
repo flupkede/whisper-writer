@@ -128,8 +128,11 @@ class RecorderThread(QThread):
                 mic_stream.stop_stream()
                 mic_stream.close()
 
-            self._save_mix(loopback_blocks, mic_blocks, file_path)
-            self.statusSignal.emit(f'recording_all_saved:{file_path}', False)
+            wrote_file = self._save_mix(loopback_blocks, mic_blocks, file_path)
+            if wrote_file:
+                self.statusSignal.emit(f'recording_all_saved:{file_path}', False)
+            else:
+                self.statusSignal.emit('recording_all_stopped', False)
 
         except Exception as e:
             ConfigManager.console_print(f'Error in RecorderThread: {str(e)}')
@@ -160,7 +163,10 @@ class RecorderThread(QThread):
             self.levelSignal.emit(rms if not paused else 0.0, self.recorded_frames / self.sample_rate)
 
     def _save_mix(self, loopback_blocks, mic_blocks, file_path):
-        """Mix loopback (stereo) and mic (mono) into one stereo WAV file."""
+        """Mix loopback (stereo) and mic (mono) into one stereo WAV file.
+
+        Returns False when there was nothing to write (zero frames).
+        """
         loopback = np.concatenate(loopback_blocks) if loopback_blocks else np.empty((0, 2), dtype=np.int16)
         mic = np.concatenate(mic_blocks) if mic_blocks else np.empty((0, 1), dtype=np.int16)
         mic = mic.reshape(-1, 1)
@@ -168,7 +174,7 @@ class RecorderThread(QThread):
         frames = max(len(loopback), len(mic))
         if frames == 0:
             ConfigManager.console_print('RecorderThread: nothing recorded, skipping file.')
-            return
+            return False
 
         loopback_padded = np.zeros((frames, 2), dtype=np.int32)
         loopback_padded[:len(loopback)] = loopback
@@ -187,3 +193,4 @@ class RecorderThread(QThread):
 
         duration = frames / self.sample_rate
         ConfigManager.console_print(f'RecorderThread: saved {file_path} ({duration:.1f}s)')
+        return True

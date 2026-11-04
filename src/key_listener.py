@@ -400,7 +400,7 @@ class KeyListener:
         llm_key = ConfigManager.get_config_value('recording_options', 'llm_cleanup_key')
         llm_instruction_key = ConfigManager.get_config_value('recording_options', 'llm_instruction_key')
         text_cleanup_key = ConfigManager.get_config_value('recording_options', 'text_cleanup_key')
-        record_all_key = ConfigManager.get_config_value('recording_options', 'record_all_key') or 'f6'
+        record_all_key = ConfigManager.get_config_value('recording_options', 'record_all_key')
         
         main_keys = self.parse_key_combination(main_key)
         llm_keys = self.parse_key_combination(llm_key)
