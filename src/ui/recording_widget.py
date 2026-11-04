@@ -73,8 +73,12 @@ class RecordingWidget(BaseWindow):
             f'background-color: {color}; border-radius: 8px;')
 
     def update_level(self, level, elapsed_seconds):
-        """Called on every audio callback: LED reacts to real sound, timer updates."""
-        if level > 0.02:
+        """Called on every audio callback: LED reacts to real sound, timer updates.
+
+        The thread boosts raw RMS 6x; 0.06 boosted = 0.01 raw — above room
+        noise floor, below soft speech.
+        """
+        if level > 0.06:
             self.set_led(True)
             self.led_timer.start(200)
         minutes, seconds = divmod(int(elapsed_seconds), 60)
