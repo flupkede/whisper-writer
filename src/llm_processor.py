@@ -2,6 +2,7 @@ import os
 import json
 import requests
 from utils import ConfigManager
+from debug_timing import t
 from keyring_manager import KeyringManager
 from openai import OpenAI
 from anthropic import Anthropic
@@ -279,7 +280,9 @@ class LLMProcessor:
             
         try:
             # Check if Ollama service is running and get available models
+            t('ollama_list_start')
             models_response = ollama.list()
+            t('ollama_list_end')
             
             ConfigManager.console_print("\n=== Available Ollama Models ===")
             if hasattr(models_response, 'models'):
@@ -318,28 +321,51 @@ class LLMProcessor:
             temperature = self.config.get('temperature', 0.3)
             ConfigManager.console_print(f"Temperature setting: {temperature}")
             
-            response = ollama.chat(
-                model=model,  # Use the passed model parameter
-                messages=[
-                    {
-                        "role": "system",
-                        "content": system_message
-                    },
-                    {
-                        "role": "user",
-                        "content": text
-                    }
-                ],
-                options={
-                    "temperature": temperature
+            messages = [
+                {
+                    "role": "system",
+                    "content": system_message
+                },
+                {
+                    "role": "user",
+                    "content": text
                 }
-            )
-            
-            if not response or 'message' not in response or 'content' not in response['message']:
-                ConfigManager.console_print("Error: Unexpected response format from Ollama")
-                return text
-            
-            processed_text = response['message']['content'].strip()
+            ]
+            options = {
+                "temperature": temperature
+            }
+
+            t('ollama_chat_start')
+            if os.environ.get('WW_DEBUG_TIMING') == '1':
+                # Debug-only: stream the same request to observe first-token latency.
+                parts = []
+                final_chunk = None
+                for chunk in ollama.chat(model=model, messages=messages, options=options, stream=True):
+                    if not parts:
+                        t('ollama_first_token')
+                    parts.append(chunk['message']['content'])
+                    if getattr(chunk, 'done', False):
+                        final_chunk = chunk
+                processed_text = ''.join(parts).strip()
+                if final_chunk is not None:
+                    print(
+                        '[TIMING] ollama_metrics'
+                        f" load={getattr(final_chunk, 'load_duration', None)}"
+                        f" prompt_eval_count={getattr(final_chunk, 'prompt_eval_count', None)}"
+                        f" prompt_eval_duration={getattr(final_chunk, 'prompt_eval_duration', None)}"
+                        f" eval_count={getattr(final_chunk, 'eval_count', None)}"
+                        f" eval_duration={getattr(final_chunk, 'eval_duration', None)}",
+                        flush=True,
+                    )
+            else:
+                response = ollama.chat(model=model, messages=messages, options=options)
+
+                if not response or 'message' not in response or 'content' not in response['message']:
+                    ConfigManager.console_print("Error: Unexpected response format from Ollama")
+                    return text
+
+                processed_text = response['message']['content'].strip()
+            t('ollama_chat_end')
             ConfigManager.console_print(f"Ollama response received:")
             ConfigManager.console_print(f"- Input length: {len(text)}")
             ConfigManager.console_print(f"- Output length: {len(processed_text)}")

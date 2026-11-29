@@ -104,8 +104,11 @@ class ConfigManager:
             config[category] = extract_value(settings)
         return config
 
-    def load_user_config(self, config_path=os.path.join('src', 'config.yaml')):
+    def load_user_config(self, config_path=None):
         """Load user configuration and merge with default config."""
+        if config_path is None:
+            config_path = os.environ.get('WW_CONFIG') or os.path.join('src', 'config.yaml')
+
         def deep_update(source, overrides):
             for key, value in overrides.items():
                 if isinstance(value, dict) and key in source:

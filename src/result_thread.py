@@ -1,3 +1,4 @@
+import os
 import time
 import traceback
 import numpy as np
@@ -10,6 +11,7 @@ from collections import deque
 from threading import Event
 
 from transcription import transcribe
+from debug_timing import t
 from utils import ConfigManager
 from media_controller import MediaController
 
@@ -57,7 +59,13 @@ class ResultThread(QThread):
             self.mutex.unlock()
 
             ConfigManager.console_print('Recording...')
-            audio_data = self._record_audio()
+            debug_audio = os.environ.get('WW_DEBUG_AUDIO')
+            if debug_audio:
+                import soundfile as sf
+                audio_data, _ = sf.read(debug_audio, dtype='int16')
+                t(f'debug audio injected: {debug_audio}')
+            else:
+                audio_data = self._record_audio()
             # UI update happens inside _record_audio after stream is ready
 
             if not self.is_running:
@@ -71,9 +79,12 @@ class ResultThread(QThread):
             self.statusSignal.emit('transcribing', self.use_llm)
             ConfigManager.console_print('Transcribing...')
 
+            t(f'audio ready: {len(audio_data)} samples')
+            t('transcribe_start')
             start_time = time.time()
             result = transcribe(audio_data, self.local_model)
             end_time = time.time()
+            t('transcribe_end')
 
             transcription_time = end_time - start_time
             ConfigManager.console_print(f'Transcription completed in {transcription_time:.2f} seconds. Post-processed line: {result}')
@@ -82,6 +93,7 @@ class ResultThread(QThread):
                 return
 
             self.statusSignal.emit('idle', self.use_llm)
+            t('result emitted -> GUI thread')
             self.resultSignal.emit(result)
 
             self.is_transcribing = False

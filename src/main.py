@@ -21,6 +21,7 @@ from input_simulation import InputSimulator
 from recorder_thread import RecorderThread
 from utils import ConfigManager
 from llm_processor import LLMProcessor
+from debug_timing import t
 
 
 class WhisperWriterApp(QObject):
@@ -158,6 +159,7 @@ class WhisperWriterApp(QObject):
             use_llm (bool): Whether to use LLM processing for this activation
             is_instruction_mode (bool): Whether to use instruction mode for LLM processing
         """
+        t('F9 press -> on_activation')
         if self.result_thread and self.result_thread.isRunning():
             recording_mode = ConfigManager.get_config_value('recording_options', 'recording_mode')
             if recording_mode == 'press_to_toggle':
@@ -197,6 +199,7 @@ class WhisperWriterApp(QObject):
             use_llm (bool): Whether to use LLM processing for this deactivation
             is_instruction_mode (bool): Whether to use instruction mode for LLM processing
         """
+        t('F9 release -> on_deactivation')
         self.use_llm = use_llm
         self.is_instruction_mode = is_instruction_mode
         
@@ -242,6 +245,7 @@ class WhisperWriterApp(QObject):
 
     def on_transcription_complete(self, result):
         """Process transcription with or without LLM based on activation type."""
+        t('transcription complete -> GUI thread')
         try:
             if self.key_listener:
                 self.key_listener.stop()
@@ -277,17 +281,21 @@ class WhisperWriterApp(QObject):
                         ConfigManager.console_print("Warning: No system message found, using original transcription")
                         return result
                     
+                    t('llm_start')
                     processed_result = self.llm_processor.process_text(result, system_message)
                     if processed_result:
                         result = processed_result.strip()
                     else:
                         ConfigManager.console_print("LLM processing failed, using original transcription")
+                    t('llm_end')
                     
                 except Exception as e:
                     ConfigManager.console_print(f"Error processing text through LLM: {str(e)}")
                     return result
 
+            t('typing_start')
             self.input_simulator.typewrite(result)
+            t('typing_end')
             
             if ConfigManager.get_config_value('misc', 'noise_on_completion'):
                 AudioPlayer(os.path.join('assets', 'beep.wav')).play(block=True)
