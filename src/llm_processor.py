@@ -29,6 +29,7 @@ class LLMProcessor:
             self.api_type = api_type
         
         ConfigManager.console_print(f"Initializing LLM Processor with API type: {self.api_type}")
+        self.api_key = None
         
         # Get API key based on API type
         if self.api_type == 'claude':
