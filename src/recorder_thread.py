@@ -158,6 +158,7 @@ class RecorderThread(QThread):
             traceback.print_exc()
             self.statusSignal.emit(f'recording_all_error:{str(e)}', True)
         finally:
+            self.local_model = None  # drop the model pin so an idle unload can free VRAM
             if pyaudio:
                 pyaudio.terminate()
 

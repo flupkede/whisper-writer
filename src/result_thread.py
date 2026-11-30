@@ -109,6 +109,7 @@ class ResultThread(QThread):
             self.resultSignal.emit('')
         finally:
             self.is_transcribing = False
+            self.local_model = None  # drop the model pin so an idle unload can free VRAM
 
     def _record_audio(self):
         recording_options = ConfigManager.get_config_section('recording_options')

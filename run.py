@@ -106,6 +106,7 @@ except (IOError, OSError):
 
 print('Starting WhisperWriter...')
 load_dotenv()
+os.environ.setdefault('PYTHONUNBUFFERED', '1')
 # Pass the (redirected) streams explicitly: under pythonw the child would
 # otherwise inherit NULL handles and every traceback would be lost.
 subprocess.run([sys.executable, os.path.join('src', 'main.py')],

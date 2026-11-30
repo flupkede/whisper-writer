@@ -220,7 +220,9 @@ def unload_local_model():
     global _loaded_model
     _loaded_model = None
     if HAS_TORCH:
+        import gc
         import torch
+        gc.collect()  # dead ResultThreads may still hold the model tuple
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 

@@ -107,6 +107,8 @@ class WhisperWriterApp(QObject):
         if time.time() - self._last_model_use < idle_minutes * 60:
             return
         ConfigManager.console_print(f'Whisper idle > {idle_minutes} min: unloading model to free VRAM.')
+        if self.result_thread and not self.result_thread.isRunning():
+            self.result_thread = None  # the finished thread still pins the model tuple
         self.local_model = None
         unload_local_model()
 
