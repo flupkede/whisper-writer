@@ -16,7 +16,7 @@ from ui.main_window import MainWindow
 from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from ui.recording_widget import RecordingWidget
-from transcription import create_local_model, unload_local_model
+from transcription import create_local_model, has_resident_model, unload_local_model
 from input_simulation import InputSimulator
 from recorder_thread import RecorderThread
 from utils import ConfigManager
@@ -98,7 +98,7 @@ class WhisperWriterApp(QObject):
         transcription reloads the model transparently.
         """
         idle_minutes = ConfigManager.get_config_value('model_options', 'local', 'idle_unload_minutes')
-        if not idle_minutes or self.local_model is None:
+        if not idle_minutes or not has_resident_model():
             return
         if self.result_thread and (self.result_thread.isRunning() or self.result_thread.is_transcribing):
             return

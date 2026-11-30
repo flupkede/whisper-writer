@@ -226,6 +226,10 @@ def unload_local_model():
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
+def has_resident_model():
+    """True when a local model is currently loaded (idle-unload guard)."""
+    return _loaded_model is not None
+
 def transcribe_local(audio_data, local_model=None):
     """Transcribe audio using a local model (Whisper or Vosk)."""
     if not local_model:
