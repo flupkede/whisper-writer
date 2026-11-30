@@ -331,8 +331,6 @@ class WhisperWriterApp(QObject):
 
             if ConfigManager.get_config_value('recording_options', 'recording_mode') == 'continuous':
                 self.start_result_thread()
-            else:
-                self.key_listener.start()
 
         finally:
             if self.key_listener:

@@ -957,6 +957,10 @@ class PynputBackend(InputBackend):
 
     def start(self):
         """Start listening for keyboard and mouse events."""
+        if (self.keyboard_listener is not None and self.keyboard_listener.is_alive()
+                and self.mouse_listener is not None and self.mouse_listener.is_alive()):
+            return  # Already listening; a second pair would leak low-level hooks.
+        self.stop()
         if self.keyboard is None or self.mouse is None:
             from pynput import keyboard, mouse
             self.keyboard = keyboard
