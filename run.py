@@ -1,9 +1,25 @@
 import os
 import sys
+import faulthandler
+from datetime import datetime
 from pathlib import Path
 import subprocess
 from dotenv import load_dotenv
 import glob
+
+# Under pythonw there is no console: stdout/stderr are None and any traceback
+# vanishes. Route both to a log file so a silent exit leaves evidence.
+if sys.stdout is None or sys.stderr is None:
+    _log_dir = Path(__file__).resolve().parent / 'logs'
+    _log_dir.mkdir(exist_ok=True)
+    _log_path = _log_dir / 'ww.log'
+    if _log_path.exists() and _log_path.stat().st_size > 5_000_000:
+        _log_path.write_text('', encoding='utf-8')
+    _log = open(_log_path, 'a', buffering=1, encoding='utf-8', errors='replace')
+    _log.write(f'=== WhisperWriter start {datetime.now():%Y-%m-%d %H:%M:%S} pid {os.getpid()} ===\n')
+    sys.stdout = _log
+    sys.stderr = _log
+faulthandler.enable()
 
 def set_cuda_paths():
     """Set up CUDA paths for GPU support."""
