@@ -16,7 +16,7 @@ fn main() {
     let runs: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
 
     let mut reader = hound::WavReader::open(wav_path).expect("wav open failed");
-    let spec = reader.header();
+    let spec = reader.spec();
     let sample_rate = spec.sample_rate;
     let channels = spec.channels as usize;
     assert_eq!(sample_rate, 16_000, "spike expects 16 kHz WAV");
@@ -64,10 +64,12 @@ fn main() {
         state.full(params, &mono).expect("transcription failed");
         let ms = t0.elapsed().as_millis();
         let mut text = String::new();
-        let n = state.full_n_segments().unwrap_or(0);
+        let n = state.full_n_segments();
         for i in 0..n {
-            if let Ok(seg) = state.full_get_segment_text(i) {
-                text.push_str(&seg);
+            if let Some(seg) = state.get_segment(i) {
+                if let Ok(t) = seg.to_str_lossy() {
+                    text.push_str(&t);
+                }
             }
         }
         println!(

@@ -5,4 +5,4 @@ edition = "2024"
 
 [dependencies]
 hound = "3.5.1"
-whisper-rs = "0.16.0"
+whisper-rs = { version = "0.16.0", features = ["cuda"] }
