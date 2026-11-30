@@ -114,6 +114,10 @@ model_options:
       value: null
       type: str
       description: "The path to the local Whisper model. If not specified, the default model will be downloaded."
+    idle_unload_minutes:
+      value: 0
+      type: int
+      description: "Unload the Whisper model from VRAM after this many idle minutes (0 disables, the default). Frees ~1.5 GB so the desktop compositor keeps dedicated VRAM when the 4K display runs on the NVIDIA GPU; the first transcription after an unload reloads the model."
 
 # Configuration options for activation and recording
 recording_options:
@@ -178,6 +182,10 @@ recording_options:
     value: 10
     type: int
     description: "Number of seconds of silence after which continuous recording will automatically stop (0 to disable)"
+  blocksize:
+    value: 0
+    type: int
+    description: "Audio callback block size in frames for dictation recording. 0 (default) delivers one 30 ms VAD frame per callback; smaller values raise the callback frequency and CPU/DPC load."
  #continuous_absolute_timeout:
     #value: 0
     #type: int

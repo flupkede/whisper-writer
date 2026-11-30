@@ -148,8 +148,9 @@ class ResultThread(QThread):
                 self.statusSignal.emit('recording', self.use_llm)  # Now update UI
             data_ready.set()
 
+        blocksize = recording_options.get('blocksize') or frame_size
         with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                            blocksize=frame_size//4, device=recording_options.get('sound_device'),
+                            blocksize=blocksize, device=recording_options.get('sound_device'),
                             callback=audio_callback):
             # Prepend pre-roll audio so we don't miss the start
             recording.extend(list(preroll_buffer))

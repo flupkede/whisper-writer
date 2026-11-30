@@ -26,6 +26,10 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 # Add check for Vosk availability
 HAS_VOSK = importlib.util.find_spec("vosk") is not None
 
+# Resident local model as ('whisper'|'vosk', model), so an idle unload in
+# main.py can drop it while the next transcription reloads transparently.
+_loaded_model = None
+
 def is_vosk_model(model_name: str) -> bool:
     """Check if the model name is a Vosk model"""
     return model_name in VOSK_MODEL_URLS
@@ -131,7 +135,8 @@ def get_optimal_device():
         return "cpu"
 
 def create_local_model():
-    """Create a local model using Whisper."""
+    """Create a local model using Whisper and keep it as the resident cache."""
+    global _loaded_model
     if not HAS_FASTER_WHISPER and not HAS_VOSK:
         ConfigManager.console_print("Neither Faster Whisper nor Vosk available, defaulting to API mode")
         return None
@@ -157,7 +162,8 @@ def create_local_model():
         try:
             model = Model(model_path)
             ConfigManager.console_print('Vosk model created.')
-            return ('vosk', model)
+            _loaded_model = ('vosk', model)
+            return _loaded_model
         except Exception as e:
             ConfigManager.console_print(f'Error initializing Vosk model: {e}')
             return None
@@ -193,7 +199,8 @@ def create_local_model():
                                    device=device,
                                    compute_type=compute_type)
             ConfigManager.console_print('Whisper model created.')
-            return ('whisper', model)
+            _loaded_model = ('whisper', model)
+            return _loaded_model
         except Exception as e:
             ConfigManager.console_print(f'Error initializing WhisperModel: {e}')
             ConfigManager.console_print('Falling back to CPU.')
@@ -201,12 +208,26 @@ def create_local_model():
                                device='cpu',
                                compute_type=compute_type,
                                download_root=None if model_path else None)
-            return ('whisper', model)
+            _loaded_model = ('whisper', model)
+            return _loaded_model
+
+def unload_local_model():
+    """Drop the resident model and free its VRAM (idle unload).
+
+    The caller must drop its own reference too, or the model object
+    stays alive and nothing is freed.
+    """
+    global _loaded_model
+    _loaded_model = None
+    if HAS_TORCH:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 def transcribe_local(audio_data, local_model=None):
     """Transcribe audio using a local model (Whisper or Vosk)."""
     if not local_model:
-        local_model = create_local_model()
+        local_model = _loaded_model or create_local_model()
     if not local_model:
         return ''
         
@@ -471,7 +492,7 @@ def transcribe(audio_data, local_model=None):
             transcription = transcribe_api(audio_data)
         else:
             if not local_model:
-                local_model = create_local_model()
+                local_model = _loaded_model or create_local_model()
             model_name = ConfigManager.get_config_value('model_options', 'local', 'model')
             device = ConfigManager.get_config_value('model_options', 'local', 'device')
             ConfigManager.console_print(f"Using local Whisper model: {model_name} on {device}")

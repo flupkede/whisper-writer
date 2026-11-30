@@ -4,7 +4,7 @@ import sys
 import time
 from audioplayer import AudioPlayer
 from pynput.keyboard import Controller, Key
-from PyQt5.QtCore import QObject, QProcess, pyqtSignal
+from PyQt5.QtCore import QObject, QProcess, QTimer, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox, QLineEdit
 import win32clipboard
@@ -16,7 +16,7 @@ from ui.main_window import MainWindow
 from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from ui.recording_widget import RecordingWidget
-from transcription import create_local_model
+from transcription import create_local_model, unload_local_model
 from input_simulation import InputSimulator
 from recorder_thread import RecorderThread
 from utils import ConfigManager
@@ -71,6 +71,13 @@ class WhisperWriterApp(QObject):
         model_options = ConfigManager.get_config_section('model_options')
         model_path = model_options.get('local', {}).get('model_path')
         self.local_model = create_local_model() if not model_options.get('use_api') else None
+        self._last_model_use = time.time()
+        if getattr(self, '_model_idle_timer', None) is None:
+            idle_minutes = ConfigManager.get_config_value('model_options', 'local', 'idle_unload_minutes')
+            if idle_minutes:
+                self._model_idle_timer = QTimer(self)
+                self._model_idle_timer.timeout.connect(self._maybe_unload_model)
+                self._model_idle_timer.start(60_000)
 
         self.result_thread = None
         self.recorder_thread = None
@@ -82,6 +89,26 @@ class WhisperWriterApp(QObject):
             self.status_window = StatusWindow()
 
         self.create_tray_icon()
+
+    def _maybe_unload_model(self):
+        """Free VRAM when the model has been idle.
+
+        On this 6 GB GPU the resident model pushes dwm into shared memory,
+        which stalls desktop compositing (pointer stutter). The next
+        transcription reloads the model transparently.
+        """
+        idle_minutes = ConfigManager.get_config_value('model_options', 'local', 'idle_unload_minutes')
+        if not idle_minutes or self.local_model is None:
+            return
+        if self.result_thread and (self.result_thread.isRunning() or self.result_thread.is_transcribing):
+            return
+        if self.recorder_thread and self.recorder_thread.isRunning():
+            return
+        if time.time() - self._last_model_use < idle_minutes * 60:
+            return
+        ConfigManager.console_print(f'Whisper idle > {idle_minutes} min: unloading model to free VRAM.')
+        self.local_model = None
+        unload_local_model()
 
     def create_tray_icon(self):
         """
@@ -179,6 +206,7 @@ class WhisperWriterApp(QObject):
         # If we get here, no thread is running, so start one
         self.use_llm = use_llm
         self.is_instruction_mode = is_instruction_mode
+        self._last_model_use = time.time()
         self.start_result_thread()
 
     def on_activation_with_llm_cleanup(self):
@@ -246,6 +274,7 @@ class WhisperWriterApp(QObject):
     def on_transcription_complete(self, result):
         """Process transcription with or without LLM based on activation type."""
         t('transcription complete -> GUI thread')
+        self._last_model_use = time.time()
         try:
             if self.key_listener:
                 self.key_listener.stop()
@@ -342,6 +371,7 @@ class WhisperWriterApp(QObject):
             return
 
         self.recorder_thread = RecorderThread(self.local_model)
+        self._last_model_use = time.time()
         self.recorder_thread.statusSignal.connect(self.on_recorder_status)
         self.recorder_thread.levelSignal.connect(self.on_recorder_level)
         self.recorder_thread.start()
