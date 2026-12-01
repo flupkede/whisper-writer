@@ -15,7 +15,15 @@ use std::thread;
 
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
+    // main returning Err exits code 1 with no output; log it instead.
+    if let Err(e) = run() {
+        log::error!("fatal: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     setup_logging()?;
     // Panics in any thread otherwise vanish (stderr has no console under
     // Start-Process); route them into the log file so crashes leave a trace.
@@ -26,13 +34,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let key_spec = config::activation_key();
     let (cmd_tx, cmd_rx) = mpsc::channel::<audio::Cmd>();
-    let (audio_tx, audio_rx) = mpsc::channel::<Vec<i16>>();
+    let (audio_tx, audio_rx) = mpsc::channel::<transcribe::Cmd>();
+    let unload_tx = audio_tx.clone();
     thread::Builder::new()
         .name("audio".into())
         .spawn(move || audio::run(cmd_rx, audio_tx))?;
     thread::Builder::new()
         .name("transcribe".into())
         .spawn(move || transcribe::run(audio_rx))?;
+
+    // Idle unload: drop the model after N minutes without a dictation so the
+    // GPU keeps room for the other resident models (Ollama, llama-server).
+    let idle_minutes = config::idle_unload_minutes();
+    if idle_minutes > 0 {
+        thread::Builder::new()
+            .name("idle-unload".into())
+            .spawn(move || loop {
+                thread::sleep(std::time::Duration::from_secs(60));
+                let last = transcribe::LAST_USE.load(std::sync::atomic::Ordering::Relaxed);
+                if last == 0 {
+                    continue;
+                }
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                if now - last >= idle_minutes * 60 {
+                    log::info!("idle > {idle_minutes} min: unloading model");
+                    let _ = unload_tx.send(transcribe::Cmd::Unload);
+                    transcribe::LAST_USE.store(0, std::sync::atomic::Ordering::Relaxed);
+                }
+            })?;
+    }
 
     let manager = global_hotkey::GlobalHotKeyManager::new()?;
     let dictation_key = hotkey::parse(&key_spec)?;

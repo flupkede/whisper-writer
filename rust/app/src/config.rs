@@ -77,3 +77,10 @@ pub fn model_display_name() -> String {
         .unwrap_or_else(|| "unknown".into());
     stem.strip_prefix("ggml-").unwrap_or(&stem).to_string()
 }
+
+/// model_options.local.idle_unload_minutes from config.yaml; 0 disables.
+pub fn idle_unload_minutes() -> u64 {
+    scan_yaml_key("idle_unload_minutes")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0)
+}

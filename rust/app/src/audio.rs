@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::config::TARGET_SAMPLE_RATE;
+use crate::transcribe;
 
 pub enum Cmd {
     Start,
@@ -13,7 +14,7 @@ pub enum Cmd {
     EmitWav(PathBuf),
 }
 
-pub fn run(cmd_rx: Receiver<Cmd>, out_tx: Sender<Vec<i16>>) {
+pub fn run(cmd_rx: Receiver<Cmd>, out_tx: Sender<transcribe::Cmd>) {
     let host = cpal::default_host();
     let device = match host.default_input_device() {
         Some(d) => d,
@@ -76,13 +77,13 @@ pub fn run(cmd_rx: Receiver<Cmd>, out_tx: Sender<Vec<i16>>) {
                     mono.len() as f64 / rate as f64,
                     samples.len()
                 );
-                let _ = out_tx.send(samples);
+                let _ = out_tx.send(transcribe::Cmd::Audio(samples));
             }
             Cmd::Stop => log::debug!("stop without recording"),
             Cmd::EmitWav(path) => match read_wav(&path, channels.max(1)) {
                 Some(samples) => {
                     log::info!("test wav {} -> {} samples", path.display(), samples.len());
-                    let _ = out_tx.send(samples);
+                    let _ = out_tx.send(transcribe::Cmd::Audio(samples));
                 }
                 None => log::error!("test wav unreadable: {}", path.display()),
             },
