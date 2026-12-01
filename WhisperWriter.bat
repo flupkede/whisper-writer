@@ -1,3 +1,2 @@
 @echo off
-cd /d C:\WorkArea\AI\whisper-writer
-start /B pythonw run.py
+start "" "C:\Users\develterf\.local\bin\whisper.exe"
