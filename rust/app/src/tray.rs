@@ -12,9 +12,9 @@ pub fn build(model: &str, on_record: Arc<dyn Fn() + Send + Sync>) -> TrayIcon {
     let menu = Menu::new();
     let title = MenuItem::with_id("title", "Whisper", false, None);
     let model_item = MenuItem::with_id("model", format!("Model: {model}"), false, None);
-    let dictation = MenuItem::with_id("dictation", "Dicteren: F9 ingedrukt houden", false, None);
-    let record = MenuItem::with_id("record", "Opname starten/stoppen (F6)", true, None);
-    let quit = MenuItem::with_id("quit", "Whisper afsluiten", true, None);
+    let dictation = MenuItem::with_id("dictation", "Dictate: hold F9", false, None);
+    let record = MenuItem::with_id("record", "Start/stop recording (F6)", true, None);
+    let quit = MenuItem::with_id("quit", "Quit Whisper", true, None);
     let record_id = record.id().clone();
     let quit_id = quit.id().clone();
     menu.append_items(&[&title, &model_item, &dictation, &record, &quit])
