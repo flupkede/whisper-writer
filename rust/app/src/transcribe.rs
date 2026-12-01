@@ -37,6 +37,20 @@ pub fn run(rx: Receiver<Cmd>) {
     log::info!("{} replacements loaded", replacements.len());
 
     let mut ctx: Option<WhisperContext> = None;
+    // Load eagerly at startup: the app is expected to be resident, the
+    // idle timer counts from startup, not from the first dictation.
+    let t0 = Instant::now();
+    match WhisperContext::new_with_params(
+        path.to_string_lossy().as_ref(),
+        WhisperContextParameters::default(),
+    ) {
+        Ok(c) => {
+            log::info!("model loaded in {} ms", t0.elapsed().as_millis());
+            ctx = Some(c);
+        }
+        Err(e) => log::error!("model load failed: {e}"),
+    }
+    LAST_USE.store(now_secs(), Ordering::Relaxed);
     while let Ok(cmd) = rx.recv() {
         match cmd {
             Cmd::Unload => {
@@ -53,7 +67,7 @@ pub fn run(rx: Receiver<Cmd>) {
                         WhisperContextParameters::default(),
                     ) {
                         Ok(c) => {
-                            log::info!("model loaded in {} ms", t0.elapsed().as_millis());
+                            log::info!("model reloaded in {} ms", t0.elapsed().as_millis());
                             ctx = Some(c);
                         }
                         Err(e) => {
