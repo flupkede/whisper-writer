@@ -5,9 +5,46 @@ use std::path::PathBuf;
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 
 pub fn model_path() -> PathBuf {
-    env::var_os("RUST_APP_MODEL")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\WorkArea\AI\models\whisper\ggml-large-v3-turbo-q5_0.bin"))
+    if let Some(p) = env::var_os("RUST_APP_MODEL") {
+        return PathBuf::from(p);
+    }
+    match model_choice().as_str() {
+        "f16" => PathBuf::from(r"C:\WorkArea\AI\models\whisper\ggml-large-v3-turbo.bin"),
+        _ => PathBuf::from(r"C:\WorkArea\AI\models\whisper\ggml-large-v3-turbo-q5_0.bin"),
+    }
+}
+
+/// The choice file sits next to the exe so the install is self-contained.
+pub fn model_choice_file() -> PathBuf {
+    env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("whisper-model.choice")))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\.local\bin\whisper-model.choice"))
+}
+
+/// "f16" or "q5"; anything unreadable falls back to q5.
+pub fn model_choice() -> String {
+    fs::read_to_string(model_choice_file())
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| s == "f16" || s == "q5")
+        .unwrap_or_else(|| "q5".into())
+}
+
+pub fn set_model_choice(choice: &str) {
+    let _ = fs::write(model_choice_file(), choice);
+}
+
+/// (tray id, label, choice) for the model picker.
+pub fn model_options() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        ("model_q5", "Model: large-v3-turbo q5_0 (snel)", "q5"),
+        (
+            "model_f16",
+            "Model: large-v3-turbo f16 (kwaliteit)",
+            "f16",
+        ),
+    ]
 }
 
 pub fn replacements_path() -> PathBuf {

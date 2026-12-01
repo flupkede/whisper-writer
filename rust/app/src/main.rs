@@ -36,6 +36,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (cmd_tx, cmd_rx) = mpsc::channel::<audio::Cmd>();
     let (audio_tx, audio_rx) = mpsc::channel::<transcribe::Cmd>();
     let unload_tx = audio_tx.clone();
+    let switch_tx = audio_tx.clone();
     thread::Builder::new()
         .name("audio".into())
         .spawn(move || audio::run(cmd_rx, audio_tx))?;
@@ -98,8 +99,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
     };
 
+    // Model switch from the tray: persist the choice and drop the resident
+    // model; the next dictation loads the selected one.
+    let model_switch: Arc<dyn Fn(&str) + Send + Sync> = {
+        let tx = switch_tx;
+        Arc::new(move |choice: &str| {
+            crate::config::set_model_choice(choice);
+            log::info!("model choice -> {choice}; unloading current model");
+            let _ = tx.send(transcribe::Cmd::Unload);
+        })
+    };
+
     // Created on this thread; its messages are dispatched by the pump below.
-    let _tray = tray::build(&config::model_display_name(), toggle.clone());
+    let _tray = tray::build(toggle.clone(), model_switch);
 
     // The hotkey window belongs to this thread: WM_HOTKEY is only
     // dispatched while this thread pumps messages, so the mpsc receiver
