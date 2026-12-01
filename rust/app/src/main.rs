@@ -14,6 +14,11 @@ use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     setup_logging()?;
+    // Panics in any thread otherwise vanish (stderr has no console under
+    // Start-Process); route them into the log file so crashes leave a trace.
+    std::panic::set_hook(Box::new(|info| {
+        log::error!("panic: {info}");
+    }));
     force_vk_device(config::vk_device());
 
     let key_spec = config::activation_key();
