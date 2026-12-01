@@ -1,3 +1,6 @@
+// Windowless: no console window; all output goes to logs/rust.log.
+#![windows_subsystem = "windows"]
+
 mod audio;
 mod config;
 mod hotkey;
