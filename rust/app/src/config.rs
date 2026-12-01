@@ -7,7 +7,7 @@ pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 pub fn model_path() -> PathBuf {
     env::var_os("RUST_APP_MODEL")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\WorkArea\AI\models\whisper\ggml-large-v3-turbo.bin"))
+        .unwrap_or_else(|| PathBuf::from(r"C:\WorkArea\AI\models\whisper\ggml-large-v3-turbo-q5_0.bin"))
 }
 
 pub fn replacements_path() -> PathBuf {
