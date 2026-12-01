@@ -1,11 +1,13 @@
 mod audio;
 mod config;
 mod hotkey;
+mod recorder;
 mod transcribe;
 mod tray;
 mod typist;
 
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::thread;
 
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
@@ -25,12 +27,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .spawn(move || transcribe::run(audio_rx))?;
 
     let manager = global_hotkey::GlobalHotKeyManager::new()?;
-    let hotkey = hotkey::parse(&key_spec)?;
-    manager.register(hotkey)?;
-    log::info!("ww-core listening on '{key_spec}' (Ctrl+C to quit)");
+    let dictation_key = hotkey::parse(&key_spec)?;
+    let record_key = hotkey::parse(&config::record_all_key())?;
+    let dictation_id = dictation_key.id();
+    let record_id = record_key.id();
+    manager.register(dictation_key)?;
+    manager.register(record_key)?;
+    log::info!(
+        "Whisper listening: '{key_spec}' dicteren, '{}' opname (tray om af te sluiten)",
+        config::record_all_key()
+    );
+
+    // F6 record-all state, shared by the hotkey and tray-menu threads.
+    // The menu label stays static: muda items are Rc-based and cannot be
+    // relabeled from another thread.
+    let rec_state = Arc::new(std::sync::Mutex::new(None::<recorder::Recording>));
+    let toggle: Arc<dyn Fn() + Send + Sync> = {
+        let state = rec_state.clone();
+        Arc::new(move || {
+            let mut s = state.lock().unwrap();
+            if s.take().is_some() {
+                log::info!("recording stop requested");
+            } else if let Some(r) = recorder::start() {
+                *s = Some(r);
+                log::info!("recording active");
+            } else {
+                log::error!("recording failed to start");
+            }
+        })
+    };
 
     // Created on this thread; its messages are dispatched by the pump below.
-    let _tray = tray::build();
+    let _tray = tray::build(&config::model_display_name(), toggle.clone());
 
     // The hotkey window belongs to this thread: WM_HOTKEY is only
     // dispatched while this thread pumps messages, so the mpsc receiver
@@ -39,17 +67,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .name("hotkey-events".into())
         .spawn(move || {
             for ev in GlobalHotKeyEvent::receiver() {
-                match ev.state() {
-                    HotKeyState::Pressed => {
-                        let cmd = match config::test_wav() {
-                            Some(path) => audio::Cmd::EmitWav(path),
-                            None => audio::Cmd::Start,
-                        };
-                        let _ = cmd_tx.send(cmd);
+                if ev.id() == dictation_id {
+                    match ev.state() {
+                        HotKeyState::Pressed => {
+                            let cmd = match config::test_wav() {
+                                Some(path) => audio::Cmd::EmitWav(path),
+                                None => audio::Cmd::Start,
+                            };
+                            let _ = cmd_tx.send(cmd);
+                        }
+                        HotKeyState::Released => {
+                            let _ = cmd_tx.send(audio::Cmd::Stop);
+                        }
                     }
-                    HotKeyState::Released => {
-                        let _ = cmd_tx.send(audio::Cmd::Stop);
-                    }
+                } else if ev.id() == record_id && ev.state() == HotKeyState::Pressed {
+                    toggle();
                 }
             }
         })?;

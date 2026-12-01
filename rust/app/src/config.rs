@@ -36,23 +36,44 @@ pub fn vk_device() -> &'static str {
     "1"
 }
 
+/// record_all_key from the Python app's config.yaml (F6 record-all toggle).
+pub fn record_all_key() -> String {
+    scan_yaml_key("record_all_key").unwrap_or_else(|| "f6".into())
+}
+
 /// activation_key from the Python app's config.yaml; the key name is unique
 /// in that file, so a line scan is enough (no YAML dependency).
 pub fn activation_key() -> String {
-    fs::read_to_string(config_yaml_path())
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find(|l| l.trim_start().starts_with("activation_key:"))
-                .map(|l| {
-                    l.split(':')
-                        .nth(1)
-                        .unwrap_or("")
-                        .trim()
-                        .trim_matches('"')
-                        .to_lowercase()
-                })
+    scan_yaml_key("activation_key").unwrap_or_else(|| "f9".into())
+}
+
+fn scan_yaml_key(key: &str) -> Option<String> {
+    let text = fs::read_to_string(config_yaml_path()).ok()?;
+    let prefix = format!("{key}:");
+    text.lines()
+        .find(|l| l.trim_start().starts_with(&prefix))
+        .map(|l| {
+            l.split(':')
+                .nth(1)
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"')
+                .to_lowercase()
         })
-        .filter(|k| !k.is_empty())
-        .unwrap_or_else(|| "f9".into())
+        .filter(|v| !v.is_empty())
+}
+
+pub fn recordings_dir() -> PathBuf {
+    env::var_os("USERPROFILE")
+        .map(|p| PathBuf::from(p).join("Recordings"))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\Recordings"))
+}
+
+/// Human-readable model name for the tray menu, from the model file stem.
+pub fn model_display_name() -> String {
+    let stem = model_path()
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "unknown".into());
+    stem.strip_prefix("ggml-").unwrap_or(&stem).to_string()
 }

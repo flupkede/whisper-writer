@@ -127,7 +127,7 @@ fn build_f32(
 }
 
 /// Linear-interpolation resample; whisper is robust to the small error.
-fn resample(input: &[i16], from: u32) -> Vec<i16> {
+pub(crate) fn resample(input: &[i16], from: u32) -> Vec<i16> {
     if from == TARGET_SAMPLE_RATE || input.is_empty() {
         return input.to_vec();
     }

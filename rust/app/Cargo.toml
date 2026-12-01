@@ -11,5 +11,6 @@ hound = "3.5.1"
 log = "0.4.35"
 simplelog = "0.12.2"
 tray-icon = "0.27.0"
+wasapi = "0.28.0"
 whisper-rs = { version = "0.16.0", features = ["vulkan"] }
-windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Environment"] }
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Environment", "Win32_System_SystemInformation"] }
