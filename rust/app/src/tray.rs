@@ -22,11 +22,10 @@ pub fn build(
     let current = crate::config::model_choice();
     let model_items: Vec<CheckMenuItem> = crate::config::model_options()
         .into_iter()
-        .map(|(id, label, choice)| {
-            CheckMenuItem::with_id(id, label, true, choice == current, None)
-        })
+        .map(|(id, label, choice)| CheckMenuItem::with_id(id, label, true, choice == current, None))
         .collect();
-    let model_refs: Vec<&dyn IsMenuItem> = model_items.iter().map(|i| i as &dyn IsMenuItem).collect();
+    let model_refs: Vec<&dyn IsMenuItem> =
+        model_items.iter().map(|i| i as &dyn IsMenuItem).collect();
 
     let record_id = record.id().clone();
     let quit_id = quit.id().clone();

@@ -76,12 +76,7 @@ pub fn run(rx: Receiver<Cmd>) {
                         }
                     }
                 }
-                transcribe_one(
-                    ctx.as_ref().unwrap(),
-                    &samples,
-                    &mut typer,
-                    &replacements,
-                );
+                transcribe_one(ctx.as_ref().unwrap(), &samples, &mut typer, &replacements);
                 LAST_USE.store(now_secs(), Ordering::Relaxed);
             }
         }

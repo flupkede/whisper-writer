@@ -39,11 +39,7 @@ pub fn set_model_choice(choice: &str) {
 pub fn model_options() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
         ("model_q5", "Model: large-v3-turbo q5_0 (snel)", "q5"),
-        (
-            "model_f16",
-            "Model: large-v3-turbo f16 (kwaliteit)",
-            "f16",
-        ),
+        ("model_f16", "Model: large-v3-turbo f16 (kwaliteit)", "f16"),
     ]
 }
 
@@ -107,6 +103,7 @@ pub fn recordings_dir() -> PathBuf {
 }
 
 /// Human-readable model name for the tray menu, from the model file stem.
+#[expect(dead_code)]
 pub fn model_display_name() -> String {
     let stem = model_path()
         .file_stem()

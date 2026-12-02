@@ -16,6 +16,13 @@ use std::thread;
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 3 && args[1] == "--watch" {
+        if let Ok(pid) = args[2].parse::<u32>() {
+            watch(pid);
+        }
+        return;
+    }
     // main returning Err exits code 1 with no output; log it instead.
     if let Err(e) = run() {
         log::error!("fatal: {e}");
@@ -23,8 +30,96 @@ fn main() {
     }
 }
 
+/// Resident supervisor: waits for the app process to die, then respawns it
+/// via explorer.exe (normal I/O priority; Task Scheduler children inherit
+/// Very Low I/O priority, which turns the model load into minutes). A clean
+/// exit (tray Quit, code 0) is NOT respawned; any crash or kill is.
+fn watch(pid: u32) {
+    use windows_sys::Win32::Foundation::{CloseHandle, SYSTEMTIME, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, WaitForSingleObject,
+    };
+
+    const SYNCHRONIZE: u32 = 0x00100000;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const INFINITE: u32 = 0xFFFFFFFF;
+
+    let exit_code = unsafe {
+        let h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            -1 // died before we could watch it
+        } else if WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 {
+            let mut code: u32 = 0;
+            GetExitCodeProcess(h, &mut code);
+            CloseHandle(h);
+            code as i32
+        } else {
+            -1
+        }
+    };
+    let mut st = SYSTEMTIME {
+        wYear: 0,
+        wMonth: 0,
+        wDayOfWeek: 0,
+        wDay: 0,
+        wHour: 0,
+        wMinute: 0,
+        wSecond: 0,
+        wMilliseconds: 0,
+    };
+    unsafe { GetLocalTime(&mut st) };
+    let stamp = format!(
+        "{:02}/{:02}/{:04} {:02}:{:02}:{:02}",
+        st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute, st.wSecond
+    );
+    let line = if exit_code == 0 {
+        format!("{stamp} quit (clean exit)\r\n")
+    } else {
+        format!("{stamp} exit={exit_code}, respawning\r\n")
+    };
+    let mut log = config::log_path();
+    log.set_file_name("whisper-exit.log");
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+    if exit_code != 0 {
+        let exe = std::env::current_exe().unwrap_or_default();
+        // Respawn the main app, not this watchdog copy.
+        let main_exe = exe.with_file_name("whisper.exe");
+        let target = if main_exe.exists() { main_exe } else { exe };
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(target)
+            .spawn();
+    }
+}
+
+/// Spawn the watchdog child that keeps the app alive across crashes.
+/// The child runs from a differently-named copy of this exe: an image-name
+/// kill (the observed overnight failure mode) must not take the watchdog
+/// down with the app.
+fn spawn_watchdog() {
+    if let Ok(exe) = std::env::current_exe() {
+        let watch_exe = exe.with_file_name("whisper-watchdog.exe");
+        if watch_exe != exe {
+            let _ = std::fs::copy(&exe, &watch_exe);
+        }
+        let target = if watch_exe.exists() { watch_exe } else { exe };
+        let _ = std::process::Command::new(target)
+            .arg("--watch")
+            .arg(std::process::id().to_string())
+            .spawn();
+    }
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    if !acquire_single_instance() {
+        return Ok(());
+    }
     setup_logging()?;
+    spawn_watchdog();
     // Panics in any thread otherwise vanish (stderr has no console under
     // Start-Process); route them into the log file so crashes leave a trace.
     std::panic::set_hook(Box::new(|info| {
@@ -159,6 +254,19 @@ fn pump_windows_messages() {
             DispatchMessageW(&msg);
         }
     }
+}
+
+/// Named mutex: a second instance would fail hotkey registration and exit 1,
+/// which the watchdog would then respawn forever.
+fn acquire_single_instance() -> bool {
+    use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    let name: Vec<u16> = "WhisperWriterSingleInstance\0".encode_utf16().collect();
+    // The raw HANDLE is intentionally never closed: it must live as long
+    // as the process (a raw pointer has no Drop, so nothing to forget).
+    let _h = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    unsafe { windows_sys::Win32::Foundation::GetLastError() != ERROR_ALREADY_EXISTS }
 }
 
 /// ggml reads the device filter via CRT getenv, whose copy is snapshotted
