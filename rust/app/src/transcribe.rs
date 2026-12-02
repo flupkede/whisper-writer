@@ -72,11 +72,13 @@ pub fn run(rx: Receiver<Cmd>) {
                         }
                         Err(e) => {
                             log::error!("model load failed: {e}");
+                            crate::status::hide();
                             continue;
                         }
                     }
                 }
                 transcribe_one(ctx.as_ref().unwrap(), &samples, &mut typer, &replacements);
+                crate::status::hide();
                 LAST_USE.store(now_secs(), Ordering::Relaxed);
             }
         }

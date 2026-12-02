@@ -5,6 +5,7 @@ mod audio;
 mod config;
 mod hotkey;
 mod recorder;
+mod status;
 mod transcribe;
 mod tray;
 mod typist;
@@ -120,6 +121,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     setup_logging()?;
     spawn_watchdog();
+    status::spawn();
     // Panics in any thread otherwise vanish (stderr has no console under
     // Start-Process); route them into the log file so crashes leave a trace.
     std::panic::set_hook(Box::new(|info| {
@@ -218,6 +220,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if ev.id() == dictation_id {
                     match ev.state() {
                         HotKeyState::Pressed => {
+                            status::recording();
                             let cmd = match config::test_wav() {
                                 Some(path) => audio::Cmd::EmitWav(path),
                                 None => audio::Cmd::Start,
@@ -225,6 +228,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             let _ = cmd_tx.send(cmd);
                         }
                         HotKeyState::Released => {
+                            status::transcribing();
                             let _ = cmd_tx.send(audio::Cmd::Stop);
                         }
                     }
