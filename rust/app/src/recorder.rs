@@ -14,8 +14,9 @@ pub struct Recording {
 }
 
 /// Start mic + system-audio (loopback) capture. The spawned thread writes a
-/// stereo WAV on stop: left = mic, right = system audio.
-pub fn start() -> Option<Recording> {
+/// stereo WAV on stop (left = mic, right = system audio), then hands the
+/// mixed 16 kHz samples to the transcribe thread for the .txt + synthesis.
+pub fn start(tx: Sender<crate::transcribe::Cmd>) -> Option<Recording> {
     let (stop_tx, stop_rx) = channel::<()>();
     let mic_buf = Arc::new(Mutex::new(Vec::<i16>::new()));
     let loop_buf = Arc::new(Mutex::new(Vec::<i16>::new()));
@@ -36,6 +37,30 @@ pub fn start() -> Option<Recording> {
             }
             drop(mic_stream);
             finalize(&thread_path, &t_mic, &t_loop, *t_rate.lock().unwrap());
+            // Mixed mono 16 kHz for whisper: mic + system audio averaged.
+            let mic = t_mic.lock().unwrap();
+            let sys = t_loop.lock().unwrap();
+            let mic16 = crate::audio::resample(&mic, *t_rate.lock().unwrap());
+            let sys16 = crate::audio::resample(&sys, 48_000);
+            drop(mic);
+            drop(sys);
+            let n = mic16.len().max(sys16.len());
+            let mixed: Vec<i16> = (0..n)
+                .map(|i| {
+                    let m = mic16.get(i).copied().unwrap_or(0) as i32;
+                    let s = sys16.get(i).copied().unwrap_or(0) as i32;
+                    ((m + s) / 2).clamp(i16::MIN as i32, i16::MAX as i32) as i16
+                })
+                .collect();
+            if tx
+                .send(crate::transcribe::Cmd::RecordAll {
+                    samples: mixed,
+                    base: thread_path,
+                })
+                .is_err()
+            {
+                log::error!("transcribe channel closed; transcript not produced");
+            }
         })
         .ok()?;
     log::info!("recording started -> {}", path.display());

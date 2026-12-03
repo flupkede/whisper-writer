@@ -134,6 +134,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (audio_tx, audio_rx) = mpsc::channel::<transcribe::Cmd>();
     let unload_tx = audio_tx.clone();
     let switch_tx = audio_tx.clone();
+    let rec_tx = audio_tx.clone();
     thread::Builder::new()
         .name("audio".into())
         .spawn(move || audio::run(cmd_rx, audio_tx))?;
@@ -189,7 +190,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 log::info!("recording stop requested");
                 tray::notify_recording(false);
                 status::hide();
-            } else if let Some(r) = recorder::start() {
+            } else if let Some(r) = recorder::start(rec_tx.clone()) {
                 *s = Some(r);
                 log::info!("recording active");
                 tray::notify_recording(true);
