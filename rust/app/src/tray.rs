@@ -172,9 +172,9 @@ pub fn build(
         .map(|(_, _, c)| c.to_string())
         .collect();
 
-    // Audio ▸ Model (whisper) and ▸ Synthesis (LLM) pickers.
-    let audio_menu = tray_icon::menu::Submenu::new("Audio", true);
-    let model_menu = tray_icon::menu::Submenu::new("Model", true);
+    // Model ▸ Whisper and ▸ Synthesis pickers.
+    let audio_menu = tray_icon::menu::Submenu::new("Model", true);
+    let model_menu = tray_icon::menu::Submenu::new("Whisper", true);
     let syn_menu = tray_icon::menu::Submenu::new("Synthesis", true);
     let syn_current = crate::config::bifrost_model();
     let syn_items: Vec<CheckMenuItem> = crate::config::synthesis_options()
