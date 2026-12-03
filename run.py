@@ -109,7 +109,7 @@ load_dotenv()
 os.environ.setdefault('PYTHONUNBUFFERED', '1')
 # Pass the (redirected) streams explicitly: under pythonw the child would
 # otherwise inherit NULL handles and every traceback would be lost.
-subprocess.run([sys.executable, os.path.join('src', 'main.py')],
+subprocess.run([sys.executable, os.path.join('src_python', 'main.py')],
                stdout=sys.stdout, stderr=sys.stderr)
 
 # Release lock on exit

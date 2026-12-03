@@ -1,0 +1,62 @@
+# Example configuration for whisper-writer.
+# Copy to config.yaml (repo root) and adjust. Unknown keys are ignored by
+# the Rust app; the llm_post_processing / model_options.api sections are
+# only read by the legacy Python app.
+
+# --- Used by the Rust app (src/app) ---
+
+recording_options:
+  # Hold-to-dictate hotkey.
+  activation_key: F9
+  # Hold-to-record (meeting capture) hotkey.
+  record_all_key: F6
+  min_duration: 100
+
+model_options:
+  local:
+    # Minutes without a dictation before the model is unloaded from VRAM.
+    # 0 keeps the model resident forever.
+    idle_unload_minutes: 30
+
+# Synthesis of F6 recordings (summary/decisions/action items), sent to an
+# OpenAI-compatible endpoint. The API key is read from the environment
+# variable named by synthesis_key_env.
+synthesis_base_url: https://bifrost.ml2grow.cloud/openai/v1
+synthesis_model: qwen/qwen3.8-27b
+synthesis_key_env: BIFROST_API_KEY
+
+# --- Legacy Python app only (src_python) ---
+
+llm_post_processing:
+  api_type: chatgpt
+  enabled: false
+  temperature: 0.3
+
+model_options:
+  local:
+    compute_type: default
+    device: cuda
+    model: large-v3-turbo
+  use_api: false
+
+post_processing:
+  add_trailing_space: true
+  clipboard_threshold: 1000
+  find_replace_file: C:\WorkArea\AI\whisper-writer\replacements.txt
+  input_method: pynput
+  writing_key_press_delay: 0.005
+
+recording_options:
+  allow_continuous_api: false
+  continuous_timeout: 10
+  input_backend: auto
+  recording_mode: hold_to_record
+  sample_rate: 16000
+  silence_duration: 900
+  sound_device: 0
+
+misc:
+  hide_status_window: false
+  noise_on_completion: false
+  pause_media_during_recording: false
+  print_to_terminal: true

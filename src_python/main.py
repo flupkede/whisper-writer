@@ -173,7 +173,7 @@ class WhisperWriterApp(QObject):
         """
         If settings is closed without saving on first run, initialize the components with default values.
         """
-        if not os.path.exists(os.path.join('src', 'config.yaml')):
+        if not os.path.exists('config.yaml'):
             QMessageBox.information(
                 self.settings_window,
                 'Using Default Values',
