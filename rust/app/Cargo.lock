@@ -2324,6 +2324,7 @@ dependencies = [
  "log",
  "serde_json",
  "simplelog",
+ "time",
  "tray-icon",
  "ureq",
  "wasapi",

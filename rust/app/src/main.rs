@@ -189,12 +189,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if s.take().is_some() {
                 log::info!("recording stop requested");
                 tray::notify_recording(false);
-                status::hide();
+                status::trans_all();
             } else if let Some(r) = recorder::start(rec_tx.clone()) {
                 *s = Some(r);
                 log::info!("recording active");
                 tray::notify_recording(true);
-                status::recording();
+                status::rec_all();
             } else {
                 log::error!("recording failed to start");
             }
@@ -215,6 +215,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Created on this thread; its messages are dispatched by the pump below.
     tray::create_ctl_window();
+    status::set_stop_handler(toggle.clone());
     tray::build(
         toggle.clone(),
         model_switch,
@@ -316,18 +317,20 @@ fn setup_logging() -> Result<(), Box<dyn std::error::Error>> {
         .create(true)
         .append(true)
         .open(config::log_path())?;
+    // Local time: simplelog defaults to UTC, which read as an hour "in the
+    // past" next to every other timestamp on this machine.
+    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+    let cfg = simplelog::ConfigBuilder::new()
+        .set_time_offset(offset)
+        .build();
     simplelog::CombinedLogger::init(vec![
         simplelog::TermLogger::new(
             simplelog::LevelFilter::Info,
-            simplelog::Config::default(),
+            cfg.clone(),
             simplelog::TerminalMode::Mixed,
             simplelog::ColorChoice::Auto,
         ),
-        simplelog::WriteLogger::new(
-            simplelog::LevelFilter::Info,
-            simplelog::Config::default(),
-            file,
-        ),
+        simplelog::WriteLogger::new(simplelog::LevelFilter::Info, cfg, file),
     ])?;
     Ok(())
 }

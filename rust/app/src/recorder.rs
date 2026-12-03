@@ -1,11 +1,27 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::config;
+
+/// Pause state of the record-all capture; the widget's pause button flips it.
+pub static PAUSED: AtomicBool = AtomicBool::new(false);
+/// Raw RMS of the last mic callback (f32 bits); the widget's LED reads it.
+pub static MIC_RMS: AtomicU32 = AtomicU32::new(0);
+/// Epoch milliseconds when the recording started; the widget's timer reads it.
+pub static START_MS: AtomicU64 = AtomicU64::new(0);
+
+pub fn toggle_pause() {
+    PAUSED.store(!PAUSED.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+pub fn is_paused() -> bool {
+    PAUSED.load(Ordering::Relaxed)
+}
 
 /// Running mic+loopback recording; send on stop_tx (or drop it) to stop.
 #[allow(dead_code)]
@@ -18,11 +34,24 @@ pub struct Recording {
 /// mixed 16 kHz samples to the transcribe thread for the .txt + synthesis.
 pub fn start(tx: Sender<crate::transcribe::Cmd>) -> Option<Recording> {
     let (stop_tx, stop_rx) = channel::<()>();
+    PAUSED.store(false, Ordering::Relaxed);
+    START_MS.store(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        Ordering::Relaxed,
+    );
     let mic_buf = Arc::new(Mutex::new(Vec::<i16>::new()));
     let loop_buf = Arc::new(Mutex::new(Vec::<i16>::new()));
     let mic_rate = Arc::new(Mutex::new(48_000u32));
 
-    let mic_stream = open_mic_stream(mic_buf.clone(), mic_rate.clone())?;
+    let mic_stream = {
+        log::info!("recorder: opening mic stream");
+        let s = open_mic_stream(mic_buf.clone(), mic_rate.clone());
+        log::info!("recorder: mic stream open: {}", s.is_some());
+        s
+    }?;
 
     let path = config::recordings_dir().join(format!("whisper_{}.wav", local_stamp()));
     let t_mic = mic_buf;
@@ -32,6 +61,7 @@ pub fn start(tx: Sender<crate::transcribe::Cmd>) -> Option<Recording> {
     std::thread::Builder::new()
         .name("record-all".into())
         .spawn(move || {
+            log::info!("recorder: loopback thread starting");
             if let Err(e) = loopback_loop(stop_rx, &t_loop) {
                 log::error!("loopback: {e}");
             }
@@ -83,9 +113,12 @@ fn open_mic_stream(buf: Arc<Mutex<Vec<i16>>>, rate_out: Arc<Mutex<u32>>) -> Opti
             .build_input_stream(
                 cfg,
                 move |data: &[i16], _| {
-                    buf.lock()
-                        .unwrap()
-                        .extend(data.chunks(channels).map(|c| c[0]));
+                    if PAUSED.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let mono: Vec<i16> = data.chunks(channels).map(|c| c[0]).collect();
+                    store_rms(&mono);
+                    buf.lock().unwrap().extend(mono);
                 },
                 |e| log::error!("mic stream: {e}"),
                 None,
@@ -95,9 +128,15 @@ fn open_mic_stream(buf: Arc<Mutex<Vec<i16>>>, rate_out: Arc<Mutex<u32>>) -> Opti
             .build_input_stream(
                 cfg,
                 move |data: &[f32], _| {
-                    buf.lock()
-                        .unwrap()
-                        .extend(data.chunks(channels).map(|c| (c[0] * 32767.0) as i16));
+                    if PAUSED.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let mono: Vec<i16> = data
+                        .chunks(channels)
+                        .map(|c| (c[0] * 32767.0) as i16)
+                        .collect();
+                    store_rms(&mono);
+                    buf.lock().unwrap().extend(mono);
                 },
                 |e| log::error!("mic stream: {e}"),
                 None,
@@ -110,6 +149,17 @@ fn open_mic_stream(buf: Arc<Mutex<Vec<i16>>>, rate_out: Arc<Mutex<u32>>) -> Opti
     };
     stream.play().ok()?;
     Some(stream)
+}
+
+/// Raw RMS of the callback, stored for the widget LED (Python: 0.01 raw
+/// threshold above room noise floor).
+fn store_rms(mono: &[i16]) {
+    if mono.is_empty() {
+        return;
+    }
+    let sum: f64 = mono.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    let rms = (sum / mono.len() as f64).sqrt() as f32 / 32768.0;
+    MIC_RMS.store(rms.to_bits(), Ordering::Relaxed);
 }
 
 /// WASAPI loopback of the default render device, pulled until stop.
@@ -135,11 +185,15 @@ fn loopback_loop(
     // Run until the explicit stop message or channel close (drop).
     while let Err(std::sync::mpsc::TryRecvError::Empty) = stop_rx.try_recv() {
         capture.read_from_device_to_deque(&mut queue)?;
-        while queue.len() >= 8 {
-            let frame: [u8; 8] = queue.drain(..8).collect::<Vec<u8>>().try_into().unwrap();
-            let l = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
-            let r = f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
-            buf.lock().unwrap().push(((l + r) * 16383.5) as i16);
+        if !PAUSED.load(Ordering::Relaxed) {
+            while queue.len() >= 8 {
+                let frame: [u8; 8] = queue.drain(..8).collect::<Vec<u8>>().try_into().unwrap();
+                let l = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
+                let r = f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
+                buf.lock().unwrap().push(((l + r) * 16383.5) as i16);
+            }
+        } else {
+            queue.clear();
         }
         // Short wait: loopback fires no events during silence.
         let _ = event.wait_for_event(100);
