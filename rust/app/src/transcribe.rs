@@ -203,7 +203,7 @@ fn spawn_synthesis(base: &std::path::Path, transcript: &str) {
 /// config.rs owns the connection settings; here only the call.
 fn bifrost_synthesis(input: &str) -> Result<String, String> {
     let env_name = config::bifrost_key_env();
-    let key = std::env::var(env_name).map_err(|_| format!("env var {env_name} not set"))?;
+    let key = std::env::var(&env_name).map_err(|_| format!("env var {env_name} not set"))?;
     let body = serde_json::json!({
         "model": config::bifrost_model(),
         "messages": [{"role": "user", "content": input}],

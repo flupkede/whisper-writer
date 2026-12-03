@@ -102,17 +102,20 @@ pub fn recordings_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\Recordings"))
 }
 
-/// Bifrost (OpenAI-compatible) synthesis endpoint settings.
-pub fn bifrost_base_url() -> &'static str {
-    "https://bifrost.ml2grow.cloud/openai/v1"
+/// Bifrost (OpenAI-compatible) synthesis endpoint settings, overridable
+/// from config.yaml (synthesis_base_url / synthesis_model /
+/// synthesis_key_env); defaults match the current Bifrost qwen.
+pub fn bifrost_base_url() -> String {
+    scan_yaml_key("synthesis_base_url")
+        .unwrap_or_else(|| "https://bifrost.ml2grow.cloud/openai/v1".into())
 }
 
-pub fn bifrost_model() -> &'static str {
-    "qwen/qwen3.8-27b"
+pub fn bifrost_model() -> String {
+    scan_yaml_key("synthesis_model").unwrap_or_else(|| "qwen/qwen3.8-27b".into())
 }
 
-pub fn bifrost_key_env() -> &'static str {
-    "BIFROST_API_KEY"
+pub fn bifrost_key_env() -> String {
+    scan_yaml_key("synthesis_key_env").unwrap_or_else(|| "BIFROST_API_KEY".into())
 }
 
 /// Human-readable model name for the tray menu, from the model file stem.
