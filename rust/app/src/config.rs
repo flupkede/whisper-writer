@@ -102,6 +102,19 @@ pub fn recordings_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\Recordings"))
 }
 
+/// Bifrost (OpenAI-compatible) synthesis endpoint settings.
+pub fn bifrost_base_url() -> &'static str {
+    "https://bifrost.ml2grow.cloud/openai/v1"
+}
+
+pub fn bifrost_model() -> &'static str {
+    "qwen/qwen3.8-27b"
+}
+
+pub fn bifrost_key_env() -> &'static str {
+    "BIFROST_API_KEY"
+}
+
 /// Human-readable model name for the tray menu, from the model file stem.
 #[expect(dead_code)]
 pub fn model_display_name() -> String {

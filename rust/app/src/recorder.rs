@@ -55,7 +55,9 @@ pub fn start(tx: Sender<crate::transcribe::Cmd>) -> Option<Recording> {
             if tx
                 .send(crate::transcribe::Cmd::RecordAll {
                     samples: mixed,
-                    base: thread_path,
+                    // Extensionless base: transcribe derives <base>.txt and
+                    // <base>_synthesis.md from it, like Python's splitext.
+                    base: thread_path.with_extension(""),
                 })
                 .is_err()
             {
