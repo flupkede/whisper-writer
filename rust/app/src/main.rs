@@ -208,6 +208,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(move |choice: &str| {
             crate::config::set_model_choice(choice);
             log::info!("model choice -> {choice}; unloading current model");
+            crate::tray::notify_model_change();
             let _ = tx.send(transcribe::Cmd::Unload);
         })
     };

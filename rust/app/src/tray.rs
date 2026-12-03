@@ -63,6 +63,17 @@ pub fn notify_recording(active: bool) {
     }
 }
 
+/// Post a tooltip refresh to the main thread's control window.
+pub fn notify_model_change() {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+    if let Some(&h) = CTL_HWND.get() {
+        unsafe {
+            PostMessageW(h as HWND, WM_APP + 4, 0, 0);
+        }
+    }
+}
+
 static CTL_HWND: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 /// Hidden message-only window on the main thread: the only safe place to
@@ -79,7 +90,24 @@ pub fn create_ctl_window() {
             set_recording(wp != 0);
             return 0;
         }
+        if msg == WM_APP + 4 {
+            update_tooltip();
+            return 0;
+        }
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    }
+
+    /// Refresh the tray tooltip after a model switch; runs on the pump
+    /// thread where the Rc-based tray is touchable.
+    fn update_tooltip() {
+        TRAY.with_borrow(|t| {
+            if let Some((tray, _)) = t {
+                let _ = tray.set_tooltip(Some(format!(
+                    "Whisper - {} | F9 dictate, F6 record",
+                    crate::config::model_display_name()
+                )));
+            }
+        });
     }
 
     unsafe {
@@ -146,7 +174,10 @@ pub fn build(on_record: Arc<dyn Fn() + Send + Sync>, on_model: Arc<dyn Fn(&str) 
 
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("Whisper - F9 dictate, F6 record")
+        .with_tooltip(format!(
+            "Whisper - {} | F9 dictate, F6 record",
+            crate::config::model_display_name()
+        ))
         .with_icon(icon)
         .build()
         .expect("tray icon");

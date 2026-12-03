@@ -119,7 +119,6 @@ pub fn bifrost_key_env() -> String {
 }
 
 /// Human-readable model name for the tray menu, from the model file stem.
-#[expect(dead_code)]
 pub fn model_display_name() -> String {
     let stem = model_path()
         .file_stem()
