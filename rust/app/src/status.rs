@@ -5,17 +5,17 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     Arc, BeginPaint, CreateFontW, CreatePen, CreateRoundRectRgn, CreateSolidBrush, DeleteObject,
-    Ellipse, EndPaint, FillRect, InvalidateRect, LineTo, MoveToEx, RoundRect, SelectObject,
-    SetBkMode, SetTextColor, SetWindowRgn, TextOutW, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, PS_SOLID,
-    TRANSPARENT,
+    Ellipse, EndPaint, FillRect, InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, RoundRect,
+    SelectObject, SetBkMode, SetTextColor, SetWindowRgn, TextOutW, HBRUSH, HDC, HGDIOBJ,
+    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForMonitor, GetDpiForSystem, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW, LoadCursorW,
@@ -30,28 +30,38 @@ const WIDTH: i32 = 225;
 const HEIGHT: i32 = 50;
 const MARGIN_BOTTOM: i32 = 8;
 
-// Record-all widget geometry, like the Python RecordingWidget (250x70,
-// bottom-right corner).
-const REC_WIDTH: i32 = 250;
-const REC_HEIGHT: i32 = 70;
+// Record-all widget geometry: half-size card, timer font unchanged.
+const REC_WIDTH: i32 = 150;
+const REC_HEIGHT: i32 = 38;
 const REC_MARGIN: i32 = 20;
 
-/// Pixel scale for the current DPI (1.0 at 96 DPI). Without DPI awareness
-/// Windows bitmap-stretches the whole window, which reads as "low-res".
-fn scale() -> f32 {
+/// Pixel scale for the DPI of the monitor the widget will appear on
+/// (1.0 at 96 DPI). GetDpiForWindow can lag for a hidden window, so the
+/// target position decides the monitor, not the window itself.
+fn scale_for(state: u32) -> f32 {
+    let (x, y) = unsafe { position_for(state, 1.0) };
+    let pt = POINT { x, y };
     let dpi = unsafe {
-        if let Some(&h) = HWND.get() {
-            let d = GetDpiForWindow(h as HWND);
-            if d > 0 {
-                d
-            } else {
-                GetDpiForSystem()
-            }
+        let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut dx = 0u32;
+        let mut dy = 0u32;
+        if !mon.is_null()
+            && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0
+            && dx > 0
+        {
+            dx
         } else {
             GetDpiForSystem()
         }
     };
+    static LOGGED: OnceLock<()> = OnceLock::new();
+    let _ =
+        LOGGED.get_or_init(|| log::info!("status overlay DPI={dpi} scale={}", dpi as f32 / 96.0));
     dpi as f32 / 96.0
+}
+
+fn scale() -> f32 {
+    scale_for(STATE.load(Ordering::Relaxed))
 }
 
 fn s(v: i32, k: f32) -> i32 {
@@ -224,12 +234,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let k = scale();
             if state == STATE_REC_ALL {
                 // Pause and stop buttons, like the Python widget.
-                if in_rect(x, y, s(164, k), s(21, k), s(28, k)) {
+                if in_rect(x, y, s(94, k), s(7, k), s(24, k)) {
                     crate::recorder::toggle_pause();
                     InvalidateRect(hwnd, std::ptr::null(), 1);
                     return 0;
                 }
-                if in_rect(x, y, s(202, k), s(21, k), s(28, k)) {
+                if in_rect(x, y, s(122, k), s(7, k), s(24, k)) {
                     if let Some(cb) = STOP_CB.get() {
                         cb();
                     }
@@ -456,7 +466,7 @@ unsafe fn paint_rec(dc: HDC, rc: RECT, state: u32, k: f32) {
     let live = state == STATE_REC_ALL && !crate::recorder::is_paused();
     let led = CreateSolidBrush(if live { 0x00_40_30_FF } else { 0x00_55_55_55 });
     let old_brush = SelectObject(dc, led as HGDIOBJ);
-    Ellipse(dc, s(20, k), cy - s(8, k), s(36, k), cy + s(8, k));
+    Ellipse(dc, s(10, k), cy - s(6, k), s(22, k), cy + s(6, k));
     SelectObject(dc, old_brush);
     DeleteObject(led as HGDIOBJ);
 
@@ -493,7 +503,7 @@ unsafe fn paint_rec(dc: HDC, rc: RECT, state: u32, k: f32) {
     SetTextColor(dc, 0x00_40_40_40);
     TextOutW(
         dc,
-        s(44, k),
+        s(28, k),
         cy - s(9, k),
         label.as_ptr(),
         (label.len() - 1) as i32,
@@ -510,27 +520,27 @@ unsafe fn paint_rec(dc: HDC, rc: RECT, state: u32, k: f32) {
     let old_btn = SelectObject(dc, btn as HGDIOBJ);
     RoundRect(
         dc,
-        s(164, k),
-        s(21, k),
-        s(192, k),
-        s(49, k),
-        s(28, k),
-        s(28, k),
+        s(94, k),
+        s(7, k),
+        s(118, k),
+        s(31, k),
+        s(24, k),
+        s(24, k),
     );
     RoundRect(
         dc,
-        s(202, k),
-        s(21, k),
-        s(230, k),
-        s(49, k),
-        s(28, k),
-        s(28, k),
+        s(122, k),
+        s(7, k),
+        s(146, k),
+        s(31, k),
+        s(24, k),
+        s(24, k),
     );
     SelectObject(dc, old_btn);
     DeleteObject(btn as HGDIOBJ);
 
     let glyph_font = CreateFontW(
-        -s(12, k),
+        -s(9, k),
         0,
         0,
         0,
@@ -559,16 +569,16 @@ unsafe fn paint_rec(dc: HDC, rc: RECT, state: u32, k: f32) {
     };
     TextOutW(
         dc,
-        s(178, k),
-        cy - s(8, k),
+        s(106, k),
+        cy - s(7, k),
         pause_glyph.as_ptr(),
         (pause_glyph.len() - 1) as i32,
     );
     let stop_glyph = wide("⏹");
     TextOutW(
         dc,
-        s(216, k),
-        cy - s(8, k),
+        s(134, k),
+        cy - s(7, k),
         stop_glyph.as_ptr(),
         (stop_glyph.len() - 1) as i32,
     );
