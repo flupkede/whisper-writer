@@ -38,8 +38,8 @@ pub fn set_model_choice(choice: &str) {
 /// (tray id, label, choice) for the model picker.
 pub fn model_options() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
-        ("model_q5", "Model: large-v3-turbo q5_0 (snel)", "q5"),
-        ("model_f16", "Model: large-v3-turbo f16 (kwaliteit)", "f16"),
+        ("model_q5", "large-v3-turbo q5_0 (snel)", "q5"),
+        ("model_f16", "large-v3-turbo f16 (kwaliteit)", "f16"),
     ]
 }
 
@@ -136,12 +136,8 @@ pub fn set_synthesis_model(choice: &str) {
 /// (tray id, label, choice) for the synthesis-model picker.
 pub fn synthesis_options() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
-        (
-            "syn_qwen",
-            "Synthesis: Qwen3.8 27B (Bifrost)",
-            "qwen/qwen3.8-27b",
-        ),
-        ("syn_glm", "Synthesis: GLM-5.3 (Bifrost)", "zai/glm-5.3"),
+        ("syn_qwen", "Qwen3.8 27B (Bifrost)", "qwen/qwen3.8-27b"),
+        ("syn_glm", "GLM-5.3 (Bifrost)", "zai/glm-5.3"),
     ]
 }
 

@@ -172,9 +172,10 @@ pub fn build(
         .map(|(_, _, c)| c.to_string())
         .collect();
 
-    // Audio ▸ Synthesis model picker.
+    // Audio ▸ Model (whisper) and ▸ Synthesis (LLM) pickers.
     let audio_menu = tray_icon::menu::Submenu::new("Audio", true);
-    let syn_menu = tray_icon::menu::Submenu::new("Synthesis with LLM", true);
+    let model_menu = tray_icon::menu::Submenu::new("Model", true);
+    let syn_menu = tray_icon::menu::Submenu::new("Synthesis", true);
     let syn_current = crate::config::bifrost_model();
     let syn_items: Vec<CheckMenuItem> = crate::config::synthesis_options()
         .into_iter()
@@ -184,6 +185,8 @@ pub fn build(
         .collect();
     let syn_refs: Vec<&dyn IsMenuItem> = syn_items.iter().map(|i| i as &dyn IsMenuItem).collect();
     syn_menu.append_items(&syn_refs).expect("menu");
+    model_menu.append_items(&model_refs).expect("menu");
+    audio_menu.append(&model_menu).expect("menu");
     audio_menu.append(&syn_menu).expect("menu");
     let syn_ids: Vec<_> = syn_items.iter().map(|i| i.id().clone()).collect();
     let syn_choices: Vec<String> = crate::config::synthesis_options()
@@ -193,7 +196,6 @@ pub fn build(
 
     menu.append_items(&[&title, &dictation, &record])
         .expect("menu");
-    menu.append_items(&model_refs).expect("menu");
     menu.append(&audio_menu).expect("menu");
     menu.append_items(&[&quit]).expect("menu");
 
