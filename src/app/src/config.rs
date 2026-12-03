@@ -48,7 +48,7 @@ pub fn replacements_path() -> PathBuf {
 }
 
 pub fn config_yaml_path() -> PathBuf {
-    PathBuf::from(r"C:\WorkArea\AI\whisper-writer\src\config.yaml")
+    PathBuf::from(r"C:\WorkArea\AI\whisper-writer\config.yaml")
 }
 
 pub fn log_path() -> PathBuf {

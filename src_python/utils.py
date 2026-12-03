@@ -107,7 +107,7 @@ class ConfigManager:
     def load_user_config(self, config_path=None):
         """Load user configuration and merge with default config."""
         if config_path is None:
-            config_path = os.environ.get('WW_CONFIG') or os.path.join('src', 'config.yaml')
+            config_path = os.environ.get('WW_CONFIG') or 'config.yaml'
 
         def deep_update(source, overrides):
             for key, value in overrides.items():
@@ -125,7 +125,7 @@ class ConfigManager:
                 print("Error in configuration file. Using default configuration.")
 
     @classmethod
-    def save_config(cls, config_path=os.path.join('src', 'config.yaml')):
+    def save_config(cls, config_path='config.yaml'):
         """Save the current configuration to a YAML file."""
         if cls._instance is None:
             raise RuntimeError("ConfigManager not initialized")
@@ -145,7 +145,7 @@ class ConfigManager:
     @classmethod
     def config_file_exists(cls):
         """Check if a valid config file exists."""
-        config_path = os.path.join('src', 'config.yaml')
+        config_path = 'config.yaml'
         return os.path.isfile(config_path)
 
     @classmethod
