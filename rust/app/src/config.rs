@@ -111,7 +111,38 @@ pub fn bifrost_base_url() -> String {
 }
 
 pub fn bifrost_model() -> String {
+    // Tray choice wins; else config.yaml override; else the default.
+    let file = env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("synthesis-model.choice")))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\.local\bin\synthesis-model.choice"));
+    if let Ok(c) = fs::read_to_string(&file) {
+        let c = c.trim().to_string();
+        if synthesis_options().iter().any(|(_, _, ch)| *ch == c) {
+            return c;
+        }
+    }
     scan_yaml_key("synthesis_model").unwrap_or_else(|| "qwen/qwen3.8-27b".into())
+}
+
+pub fn set_synthesis_model(choice: &str) {
+    let file = env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("synthesis-model.choice")))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\.local\bin\synthesis-model.choice"));
+    let _ = fs::write(file, choice);
+}
+
+/// (tray id, label, choice) for the synthesis-model picker.
+pub fn synthesis_options() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        (
+            "syn_qwen",
+            "Synthesis: Qwen3.8 27B (Bifrost)",
+            "qwen/qwen3.8-27b",
+        ),
+        ("syn_glm", "Synthesis: GLM-5.3 (Bifrost)", "zai/glm-5.3"),
+    ]
 }
 
 pub fn bifrost_key_env() -> String {

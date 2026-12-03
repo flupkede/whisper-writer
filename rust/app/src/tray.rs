@@ -144,7 +144,11 @@ pub fn create_ctl_window() {
 /// `on_record` fires on the record item; `on_model(choice)` on a model
 /// check item. CheckMenuItems auto-toggle natively on click. The TrayIcon
 /// is stored in the thread_local TRAY for later set_recording calls.
-pub fn build(on_record: Arc<dyn Fn() + Send + Sync>, on_model: Arc<dyn Fn(&str) + Send + Sync>) {
+pub fn build(
+    on_record: Arc<dyn Fn() + Send + Sync>,
+    on_model: Arc<dyn Fn(&str) + Send + Sync>,
+    on_synthesis: Arc<dyn Fn(&str) + Send + Sync>,
+) {
     let icon = Icon::from_rgba(ICON_RGBA.to_vec(), 32, 32).expect("icon.rgba");
     let menu = Menu::new();
     let title = MenuItem::with_id("title", "Whisper", false, None);
@@ -167,9 +171,30 @@ pub fn build(on_record: Arc<dyn Fn() + Send + Sync>, on_model: Arc<dyn Fn(&str) 
         .into_iter()
         .map(|(_, _, c)| c.to_string())
         .collect();
+
+    // Audio ▸ Synthesis model picker.
+    let audio_menu = tray_icon::menu::Submenu::new("Audio", true);
+    let syn_menu = tray_icon::menu::Submenu::new("Synthesis with LLM", true);
+    let syn_current = crate::config::bifrost_model();
+    let syn_items: Vec<CheckMenuItem> = crate::config::synthesis_options()
+        .into_iter()
+        .map(|(id, label, choice)| {
+            CheckMenuItem::with_id(id, label, true, choice == syn_current, None)
+        })
+        .collect();
+    let syn_refs: Vec<&dyn IsMenuItem> = syn_items.iter().map(|i| i as &dyn IsMenuItem).collect();
+    syn_menu.append_items(&syn_refs).expect("menu");
+    audio_menu.append(&syn_menu).expect("menu");
+    let syn_ids: Vec<_> = syn_items.iter().map(|i| i.id().clone()).collect();
+    let syn_choices: Vec<String> = crate::config::synthesis_options()
+        .into_iter()
+        .map(|(_, _, c)| c.to_string())
+        .collect();
+
     menu.append_items(&[&title, &dictation, &record])
         .expect("menu");
     menu.append_items(&model_refs).expect("menu");
+    menu.append(&audio_menu).expect("menu");
     menu.append_items(&[&quit]).expect("menu");
 
     let tray = TrayIconBuilder::new()
@@ -195,6 +220,9 @@ pub fn build(on_record: Arc<dyn Fn() + Send + Sync>, on_model: Arc<dyn Fn(&str) 
                 }
                 if let Some(i) = model_ids.iter().position(|id| *id == ev.id) {
                     on_model(&choices[i]);
+                }
+                if let Some(i) = syn_ids.iter().position(|id| *id == ev.id) {
+                    on_synthesis(&syn_choices[i]);
                 }
             }
         })

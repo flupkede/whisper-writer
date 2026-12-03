@@ -215,7 +215,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Created on this thread; its messages are dispatched by the pump below.
     tray::create_ctl_window();
-    tray::build(toggle.clone(), model_switch);
+    tray::build(
+        toggle.clone(),
+        model_switch,
+        Arc::new(|choice: &str| {
+            crate::config::set_synthesis_model(choice);
+            log::info!("synthesis model -> {choice}");
+        }),
+    );
 
     // The hotkey window belongs to this thread: WM_HOTKEY is only
     // dispatched while this thread pumps messages, so the mpsc receiver
