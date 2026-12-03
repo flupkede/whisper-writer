@@ -130,18 +130,12 @@ class TextProcessor:
                 result = find_term.sub(replacement_func, result)
             else:
                 # Handle simple replacements - support multi-word find terms
+                flags = re.IGNORECASE
                 if ' ' in find_term:
                     # Multi-word replacement: use direct string replace (case-insensitive)
-                    import re
-                    result = re.sub(re.escape(find_term), replace_term, result)
+                    result = re.sub(re.escape(find_term), replace_term, result, flags=flags)
                 else:
-                    # Single word replacement: preserve punctuation
-                    words = result.split()
-                    for i, word in enumerate(words):
-                        stripped_word = word.strip('.,!?')
-                        if stripped_word == find_term:
-                            punctuation = word[len(stripped_word):]
-                            words[i] = replace_term + punctuation
-                    result = ' '.join(words)
+                    # Single word replacement: word-boundary regex, keeps punctuation/affixes intact
+                    result = re.sub(r'\b' + re.escape(find_term) + r'\b', replace_term, result, flags=flags)
                 
         return result

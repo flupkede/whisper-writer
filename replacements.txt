@@ -14,3 +14,9 @@ Faal,File
 faalschrijven, files schrijven
 gevocht,geforked
 Nougat,Nuget
+Bolt,Vault
+bolt,Vault
+Volt,Vault
+volt,Vault
+Bold,Vault
+bold,Vault
