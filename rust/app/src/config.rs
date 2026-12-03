@@ -138,6 +138,11 @@ pub fn synthesis_options() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
         ("syn_qwen", "Qwen3.8 27B (Bifrost)", "qwen/qwen3.8-27b"),
         ("syn_glm", "GLM-5.3 (Bifrost)", "zai/glm-5.3"),
+        (
+            "syn_glm_flash",
+            "GLM-5.3 Flash (snel, Bifrost)",
+            "zai/glm-5.3-flash",
+        ),
     ]
 }
 
