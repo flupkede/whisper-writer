@@ -178,8 +178,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // F6 record-all state, shared by the hotkey and tray-menu threads.
-    // The menu label stays static: muda items are Rc-based and cannot be
-    // relabeled from another thread.
+    // The menu label and tray icon are updated via the control window:
+    // muda items are Rc-based and only touchable on the pump thread.
     let rec_state = Arc::new(std::sync::Mutex::new(None::<recorder::Recording>));
     let toggle: Arc<dyn Fn() + Send + Sync> = {
         let state = rec_state.clone();
@@ -187,9 +187,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut s = state.lock().unwrap();
             if s.take().is_some() {
                 log::info!("recording stop requested");
+                tray::notify_recording(false);
+                status::hide();
             } else if let Some(r) = recorder::start() {
                 *s = Some(r);
                 log::info!("recording active");
+                tray::notify_recording(true);
+                status::recording();
             } else {
                 log::error!("recording failed to start");
             }
@@ -208,7 +212,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // Created on this thread; its messages are dispatched by the pump below.
-    let _tray = tray::build(toggle.clone(), model_switch);
+    tray::create_ctl_window();
+    tray::build(toggle.clone(), model_switch);
 
     // The hotkey window belongs to this thread: WM_HOTKEY is only
     // dispatched while this thread pumps messages, so the mpsc receiver

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem};
@@ -5,13 +6,117 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 const ICON_RGBA: &[u8] = include_bytes!("icon.rgba");
 
+thread_local! {
+    // TrayIcon and MenuItem are Rc-based (main-thread only); the control
+    // window's wnd_proc runs on the main thread, so a thread_local is the
+    // way to reach them from there.
+    static TRAY: RefCell<Option<(TrayIcon, MenuItem)>> = const { RefCell::new(None) };
+}
+
+/// Red recording dot, generated in code: no second asset needed.
+fn recording_icon() -> Icon {
+    const S: usize = 32;
+    let mut rgba = vec![0u8; S * S * 4];
+    let (cx, cy, r) = (15.5f32, 15.5f32, 11.0f32);
+    for y in 0..S {
+        for x in 0..S {
+            let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+            let a = ((r + 0.5 - d).clamp(0.0, 1.0) * 255.0) as u8;
+            let i = (y * S + x) * 4;
+            rgba[i] = 0xE8;
+            rgba[i + 1] = 0x2B;
+            rgba[i + 2] = 0x2B;
+            rgba[i + 3] = a;
+        }
+    }
+    Icon::from_rgba(rgba, S as u32, S as u32).expect("recording icon")
+}
+
+/// Swap the tray icon and record-item label while a recording is active.
+/// Must be called on the main (pump) thread — via the control window.
+pub fn set_recording(active: bool) {
+    TRAY.with_borrow(|t| {
+        if let Some((tray, record)) = t {
+            let icon = if active {
+                recording_icon()
+            } else {
+                Icon::from_rgba(ICON_RGBA.to_vec(), 32, 32).expect("icon.rgba")
+            };
+            let _ = tray.set_icon(Some(icon));
+            record.set_text(if active {
+                "Recording... (F6 to stop)"
+            } else {
+                "Start/stop recording (F6)"
+            });
+        }
+    });
+}
+
+/// Post a recording-state change to the main thread's control window.
+pub fn notify_recording(active: bool) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+    if let Some(&h) = CTL_HWND.get() {
+        unsafe {
+            PostMessageW(h as HWND, WM_APP + 3, active as usize, 0);
+        }
+    }
+}
+
+static CTL_HWND: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// Hidden message-only window on the main thread: the only safe place to
+/// touch the Rc-based tray objects. Returns after the window exists.
+pub fn create_ctl_window() {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, RegisterClassW, HWND_MESSAGE, WM_APP, WNDCLASSW, WS_POPUP,
+    };
+
+    unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+        if msg == WM_APP + 3 {
+            set_recording(wp != 0);
+            return 0;
+        }
+        unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    }
+
+    unsafe {
+        let hinst = GetModuleHandleW(std::ptr::null());
+        let class_name: Vec<u16> = "WhisperCtl\0".encode_utf16().collect();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(ctl_proc),
+            hInstance: hinst,
+            lpszClassName: class_name.as_ptr(),
+            ..std::mem::zeroed()
+        };
+        RegisterClassW(&class);
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            std::ptr::null(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE as _,
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+        if !hwnd.is_null() {
+            let _ = CTL_HWND.set(hwnd as usize);
+        }
+    }
+}
+
 /// Build the tray (must be created on the thread that pumps messages).
 /// `on_record` fires on the record item; `on_model(choice)` on a model
-/// check item. CheckMenuItems auto-toggle natively on click.
-pub fn build(
-    on_record: Arc<dyn Fn() + Send + Sync>,
-    on_model: Arc<dyn Fn(&str) + Send + Sync>,
-) -> TrayIcon {
+/// check item. CheckMenuItems auto-toggle natively on click. The TrayIcon
+/// is stored in the thread_local TRAY for later set_recording calls.
+pub fn build(on_record: Arc<dyn Fn() + Send + Sync>, on_model: Arc<dyn Fn(&str) + Send + Sync>) {
     let icon = Icon::from_rgba(ICON_RGBA.to_vec(), 32, 32).expect("icon.rgba");
     let menu = Menu::new();
     let title = MenuItem::with_id("title", "Whisper", false, None);
@@ -64,5 +169,5 @@ pub fn build(
         })
         .expect("tray thread");
 
-    tray
+    TRAY.with_borrow_mut(|t| *t = Some((tray, record)));
 }
