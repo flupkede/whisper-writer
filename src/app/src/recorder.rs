@@ -33,6 +33,7 @@ pub struct Recording {
 /// stereo WAV on stop (left = mic, right = system audio), then hands the
 /// mixed 16 kHz samples to the transcribe thread for the .txt + synthesis.
 pub fn start(tx: Sender<crate::transcribe::Cmd>) -> Option<Recording> {
+    let t0 = std::time::Instant::now();
     let (stop_tx, stop_rx) = channel::<()>();
     PAUSED.store(false, Ordering::Relaxed);
     START_MS.store(
@@ -62,7 +63,7 @@ pub fn start(tx: Sender<crate::transcribe::Cmd>) -> Option<Recording> {
         .name("record-all".into())
         .spawn(move || {
             log::info!("recorder: loopback thread starting");
-            if let Err(e) = loopback_loop(stop_rx, &t_loop) {
+            if let Err(e) = loopback_loop(stop_rx, &t_loop, t0) {
                 log::error!("loopback: {e}");
             }
             drop(mic_stream);
@@ -167,6 +168,7 @@ fn store_rms(mono: &[i16]) {
 fn loopback_loop(
     stop_rx: std::sync::mpsc::Receiver<()>,
     buf: &Mutex<Vec<i16>>,
+    t0: std::time::Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     wasapi::initialize_mta().ok()?;
     let mut client = wasapi::AudioClient::new_default_device_client(wasapi::Direction::Render)?;
@@ -180,6 +182,11 @@ fn loopback_loop(
     let event = client.set_get_eventhandle()?;
     let capture = client.get_audiocaptureclient()?;
     client.start_stream()?;
+
+    // Both streams live (mic opened in start(), loopback here): only now the
+    // widget appears, so it never shows during device wake-up.
+    log::info!("recording live in {} ms", t0.elapsed().as_millis());
+    crate::status::rec_all();
 
     let mut queue: VecDeque<u8> = VecDeque::new();
     // Run until the explicit stop message or channel close (drop).
