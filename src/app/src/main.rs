@@ -194,7 +194,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 *s = Some(r);
                 log::info!("recording active");
                 tray::notify_recording(true);
-                status::rec_all();
+                // The widget itself appears from the record-all thread once
+                // both streams are actually capturing.
             } else {
                 log::error!("recording failed to start");
             }
@@ -235,7 +236,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if ev.id() == dictation_id {
                     match ev.state() {
                         HotKeyState::Pressed => {
-                            status::recording();
                             let cmd = match config::test_wav() {
                                 Some(path) => audio::Cmd::EmitWav(path),
                                 None => audio::Cmd::Start,

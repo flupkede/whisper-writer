@@ -40,6 +40,7 @@ pub fn run(cmd_rx: Receiver<Cmd>, out_tx: Sender<transcribe::Cmd>) {
     while let Ok(cmd) = cmd_rx.recv() {
         match cmd {
             Cmd::Start => {
+                let t0 = std::time::Instant::now();
                 let buf = Arc::new(Mutex::new(Vec::new()));
                 let stream = match supported.sample_format() {
                     cpal::SampleFormat::I16 => build_i16(&device, &supported, buf.clone()),
@@ -60,6 +61,10 @@ pub fn run(cmd_rx: Receiver<Cmd>, out_tx: Sender<transcribe::Cmd>) {
                     log::error!("play: {e}");
                     continue;
                 }
+                // Capture is live: only NOW the Recording dialog appears, so
+                // it never shows while init (device wake-up) is still running.
+                log::info!("capture live in {} ms", t0.elapsed().as_millis());
+                crate::status::recording();
                 // Hold the stream open until the key is released.
                 loop {
                     match cmd_rx.recv() {
