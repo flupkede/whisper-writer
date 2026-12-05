@@ -121,8 +121,10 @@ fn transcribe_one(
     let Some(text) = whisper_text(ctx, samples) else {
         return;
     };
-    let text = typist::apply_replacements(text.trim(), replacements);
-    let text = cleanup_dictation(text);
+    // Cleanup first, replacements last: the LLM must not "correct" the
+    // pinned words (BOIN, BAYR) back into what whisper misheard.
+    let text = cleanup_dictation(text.trim().to_string());
+    let text = typist::apply_replacements(&text, replacements);
     if !text.is_empty() {
         if let Err(e) = typer.type_text(&text) {
             log::error!("type: {e}");
@@ -268,6 +270,14 @@ fn bifrost_chat(input: &str, max_tokens: u32, timeout: Duration) -> Result<Strin
         .map_err(|e| format!("bifrost read: {e}"))?;
     let json: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("bifrost json: {e}"))?;
+    // "length" means the API cut the reply at max_tokens; returning Err
+    // makes cleanup fall back to the raw transcript instead of typing a
+    // dictation missing its tail.
+    if json["choices"][0]["finish_reason"].as_str() == Some("length") {
+        return Err(format!(
+            "bifrost reply truncated at max_tokens: {max_tokens}"
+        ));
+    }
     json["choices"][0]["message"]["content"]
         .as_str()
         .map(str::to_owned)
