@@ -121,9 +121,11 @@ fn transcribe_one(
     let Some(text) = whisper_text(ctx, samples) else {
         return;
     };
-    // Cleanup first, replacements last: the LLM must not "correct" the
-    // pinned words (BOIN, BAYR) back into what whisper misheard.
-    let text = cleanup_dictation(text.trim().to_string());
+    // Replacement sandwich: the first pass gives the LLM corrected words
+    // to reason over, the last pass re-pins the words it may have
+    // "corrected" back (BOIN, BAYR are non-words to a spelling fixer).
+    let text = typist::apply_replacements(text.trim(), replacements);
+    let text = cleanup_dictation(text);
     let text = typist::apply_replacements(&text, replacements);
     if !text.is_empty() {
         if let Err(e) = typer.type_text(&text) {
