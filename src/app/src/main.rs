@@ -224,6 +224,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             crate::config::set_synthesis_model(choice);
             log::info!("synthesis model -> {choice}");
         }),
+        Arc::new(|| {
+            let on = !crate::config::cleanup_enabled();
+            crate::config::set_cleanup_enabled(on);
+            log::info!("llm dictation cleanup -> {on}");
+        }),
     );
 
     // The hotkey window belongs to this thread: WM_HOTKEY is only

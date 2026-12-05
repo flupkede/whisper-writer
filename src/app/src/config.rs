@@ -14,12 +14,16 @@ pub fn model_path() -> PathBuf {
     }
 }
 
-/// The choice file sits next to the exe so the install is self-contained.
-pub fn model_choice_file() -> PathBuf {
+/// Choice files sit next to the exe so the install is self-contained.
+fn exe_choice_file(name: &str) -> PathBuf {
     env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("whisper-model.choice")))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\.local\bin\whisper-model.choice"))
+        .and_then(|p| p.parent().map(|d| d.join(name)))
+        .unwrap_or_else(|| PathBuf::from(format!(r"C:\Users\develterf\.local\bin\{name}")))
+}
+
+pub fn model_choice_file() -> PathBuf {
+    exe_choice_file("whisper-model.choice")
 }
 
 /// "f16" or "q5"; anything unreadable falls back to q5.
@@ -112,10 +116,7 @@ pub fn bifrost_base_url() -> String {
 
 pub fn bifrost_model() -> String {
     // Tray choice wins; else config.yaml override; else the default.
-    let file = env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("synthesis-model.choice")))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\.local\bin\synthesis-model.choice"));
+    let file = exe_choice_file("synthesis-model.choice");
     if let Ok(c) = fs::read_to_string(&file) {
         let c = c.trim().to_string();
         if synthesis_options().iter().any(|(_, _, ch)| *ch == c) {
@@ -126,11 +127,7 @@ pub fn bifrost_model() -> String {
 }
 
 pub fn set_synthesis_model(choice: &str) {
-    let file = env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("synthesis-model.choice")))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\develterf\.local\bin\synthesis-model.choice"));
-    let _ = fs::write(file, choice);
+    let _ = fs::write(exe_choice_file("synthesis-model.choice"), choice);
 }
 
 /// (tray id, label, choice) for the synthesis-model picker.
@@ -148,6 +145,30 @@ pub fn synthesis_options() -> Vec<(&'static str, &'static str, &'static str)> {
 
 pub fn bifrost_key_env() -> String {
     scan_yaml_key("synthesis_key_env").unwrap_or_else(|| "BIFROST_API_KEY".into())
+}
+
+/// LLM dictation cleanup on/off, tray-toggleable at runtime
+/// (cleanup.choice); config.yaml `cleanup_enabled` is the baseline and
+/// absence means on.
+pub fn cleanup_enabled() -> bool {
+    fs::read_to_string(exe_choice_file("cleanup.choice"))
+        .ok()
+        .map(|s| s.trim().to_lowercase())
+        .and_then(|v| match v.as_str() {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        })
+        .unwrap_or_else(|| {
+            scan_yaml_key("cleanup_enabled")
+                .map(|v| !matches!(v.as_str(), "false" | "off" | "0"))
+                .unwrap_or(true)
+        })
+}
+
+pub fn set_cleanup_enabled(on: bool) {
+    let v = if on { "on" } else { "off" };
+    let _ = fs::write(exe_choice_file("cleanup.choice"), v);
 }
 
 /// Human-readable model name for the tray menu, from the model file stem.

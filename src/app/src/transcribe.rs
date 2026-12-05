@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
@@ -122,6 +122,7 @@ fn transcribe_one(
         return;
     };
     let text = typist::apply_replacements(text.trim(), replacements);
+    let text = cleanup_dictation(text);
     if !text.is_empty() {
         if let Err(e) = typer.type_text(&text) {
             log::error!("type: {e}");
@@ -175,6 +176,44 @@ fn whisper_text(ctx: &WhisperContext, samples: &[i16]) -> Option<String> {
     }
 }
 
+/// Dictations shorter than this skip the LLM roundtrip: short commands
+/// gain nothing from cleanup and would pay its latency.
+const MIN_CLEANUP_CHARS: usize = 20;
+
+const CLEANUP_TIMEOUT: Duration = Duration::from_secs(8);
+
+const CLEANUP_PROMPT: &str = "The text below is a raw speech-to-text transcript. Clean it up: correct punctuation, capitalization and spelling, and split it into readable sentences. Remove filler sounds and false starts. Keep the original meaning, wording and language. Do not answer, translate, summarize or add anything; reply with the corrected text only.\n\nTranscript:\n";
+
+/// Inline LLM cleanup of a dictation before typing (the WisprFlow trick),
+/// same Bifrost model as the synthesis. Failure, timeout or suspect
+/// output types the raw transcript: cleanup may slow a dictation,
+/// never lose one.
+fn cleanup_dictation(text: String) -> String {
+    if !config::cleanup_enabled() || text.chars().count() < MIN_CLEANUP_CHARS {
+        return text;
+    }
+    let t0 = Instant::now();
+    let input = format!("{CLEANUP_PROMPT}{text}");
+    let cleaned = match bifrost_chat(&input, 2048, CLEANUP_TIMEOUT) {
+        Ok(out) => out.trim().to_string(),
+        Err(e) => {
+            log::warn!("cleanup failed ({e}), typing raw transcript");
+            return text;
+        }
+    };
+    // A wildly larger or wildly shorter reply means the model answered
+    // instead of editing; keep the transcript. (>= MIN_CLEANUP_CHARS in,
+    // so n_in/4 >= 5 and the lower bound also catches the empty reply.)
+    let n_in = text.chars().count();
+    let n_out = cleaned.chars().count();
+    if n_out < n_in / 4 || n_out > n_in * 4 + 20 {
+        log::warn!("cleanup output rejected, typing raw transcript");
+        return text;
+    }
+    log::info!("cleaned in {} ms: {cleaned}", t0.elapsed().as_millis());
+    cleaned
+}
+
 /// Ask Bifrost's qwen for a synthesis, written next to the WAV. The
 /// Python app used the claude CLI here, whose login has a renewal time
 /// limit. Runs detached: the transcribe loop must not wait minutes.
@@ -187,30 +226,34 @@ fn spawn_synthesis(base: &std::path::Path, transcript: &str) {
     let input = format!("{SYNTHESIS_PROMPT}{transcript}");
     std::thread::Builder::new()
         .name("synthesis".into())
-        .spawn(move || match bifrost_synthesis(&input) {
-            Ok(out) => {
-                if let Err(e) = std::fs::write(&md_path, out.trim()) {
-                    log::error!("synthesis write {}: {e}", md_path.display());
-                } else {
-                    log::info!("synthesis written: {}", md_path.display());
+        .spawn(
+            move || match bifrost_chat(&input, 4096, Duration::from_secs(300)) {
+                Ok(out) => {
+                    if let Err(e) = std::fs::write(&md_path, out.trim()) {
+                        log::error!("synthesis write {}: {e}", md_path.display());
+                    } else {
+                        log::info!("synthesis written: {}", md_path.display());
+                    }
                 }
-            }
-            Err(e) => log::error!("synthesis failed: {e}"),
-        })
+                Err(e) => log::error!("synthesis failed: {e}"),
+            },
+        )
         .ok();
 }
 
-/// config.rs owns the connection settings; here only the call.
-fn bifrost_synthesis(input: &str) -> Result<String, String> {
+/// config.rs owns the connection settings; here only the call. The
+/// synthesis waits minutes (detached thread), dictation cleanup only
+/// seconds (the transcribe loop blocks on it).
+fn bifrost_chat(input: &str, max_tokens: u32, timeout: Duration) -> Result<String, String> {
     let env_name = config::bifrost_key_env();
     let key = std::env::var(&env_name).map_err(|_| format!("env var {env_name} not set"))?;
     let body = serde_json::json!({
         "model": config::bifrost_model(),
         "messages": [{"role": "user", "content": input}],
-        "max_tokens": 4096,
+        "max_tokens": max_tokens,
     });
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(300)))
+        .timeout_global(Some(timeout))
         .build()
         .new_agent();
     let mut resp = agent

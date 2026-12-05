@@ -24,6 +24,9 @@ model_options:
 synthesis_base_url: https://bifrost.ml2grow.cloud/openai/v1
 synthesis_model: qwen/qwen3.8-27b
 synthesis_key_env: BIFROST_API_KEY
+# Inline LLM cleanup of dictations before typing (same Bifrost model as
+# the synthesis). Tray-toggleable at runtime; absent means on.
+cleanup_enabled: true
 
 # --- Legacy Python app only (src_python) ---
 

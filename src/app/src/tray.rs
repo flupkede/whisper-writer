@@ -142,18 +142,27 @@ pub fn create_ctl_window() {
 
 /// Build the tray (must be created on the thread that pumps messages).
 /// `on_record` fires on the record item; `on_model(choice)` on a model
-/// check item. CheckMenuItems auto-toggle natively on click. The TrayIcon
+/// check item; `on_cleanup` on the cleanup check item. CheckMenuItems
+/// auto-toggle natively on click. The TrayIcon
 /// is stored in the thread_local TRAY for later set_recording calls.
 pub fn build(
     on_record: Arc<dyn Fn() + Send + Sync>,
     on_model: Arc<dyn Fn(&str) + Send + Sync>,
     on_synthesis: Arc<dyn Fn(&str) + Send + Sync>,
+    on_cleanup: Arc<dyn Fn() + Send + Sync>,
 ) {
     let icon = Icon::from_rgba(ICON_RGBA.to_vec(), 32, 32).expect("icon.rgba");
     let menu = Menu::new();
     let title = MenuItem::with_id("title", "Whisper", false, None);
     let dictation = MenuItem::with_id("dictation", "Dictate: hold F9", false, None);
     let record = MenuItem::with_id("record", "Start/stop recording (F6)", true, None);
+    let cleanup = CheckMenuItem::with_id(
+        "cleanup",
+        "LLM-cleanup dictations",
+        true,
+        crate::config::cleanup_enabled(),
+        None,
+    );
     let quit = MenuItem::with_id("quit", "Quit Whisper", true, None);
 
     let current = crate::config::model_choice();
@@ -165,6 +174,7 @@ pub fn build(
         model_items.iter().map(|i| i as &dyn IsMenuItem).collect();
 
     let record_id = record.id().clone();
+    let cleanup_id = cleanup.id().clone();
     let quit_id = quit.id().clone();
     let model_ids: Vec<_> = model_items.iter().map(|i| i.id().clone()).collect();
     let choices: Vec<String> = crate::config::model_options()
@@ -194,7 +204,7 @@ pub fn build(
         .map(|(_, _, c)| c.to_string())
         .collect();
 
-    menu.append_items(&[&title, &dictation, &record])
+    menu.append_items(&[&title, &dictation, &record, &cleanup])
         .expect("menu");
     menu.append(&audio_menu).expect("menu");
     menu.append_items(&[&quit]).expect("menu");
@@ -219,6 +229,9 @@ pub fn build(
                 }
                 if ev.id == record_id {
                     on_record();
+                }
+                if ev.id == cleanup_id {
+                    on_cleanup();
                 }
                 if let Some(i) = model_ids.iter().position(|id| *id == ev.id) {
                     on_model(&choices[i]);
